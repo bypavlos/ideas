@@ -1,0 +1,164 @@
+// calls straight into the worker's handler, with the bindings from wrangler.jsonc and whatever a
+// test changes, against the local d1 the migrations made (./setup.ts)
+
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
+import { env } from "cloudflare:workers"
+import type { Bindings } from "../src/http"
+import worker from "../src/index"
+
+export const BASE = "https://ideas.quadcodes.dev"
+export const DAY = 86_400_000
+export const db = env.DB
+
+export const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+export const daysAgo = (n: number, now = Date.now()) => utcDay(now - n * DAY)
+
+/** the worker's answer to a request */
+export async function call(request: Request, bindings: Partial<Bindings> = {}) {
+	const ctx = createExecutionContext()
+	const response = await worker.fetch(
+		request as Parameters<typeof worker.fetch>[0],
+		{ ...env, ...bindings } as Bindings,
+	)
+	await waitOnExecutionContext(ctx)
+	return response
+}
+
+export async function get(path: string, bindings: Partial<Bindings> = {}, headers?: HeadersInit) {
+	return call(new Request(BASE + path, { headers }), bindings)
+}
+
+type Answer = { status: number; body: any }
+
+async function answer(response: Response): Promise<Answer> {
+	const text = await response.text()
+	return { status: response.status, body: text ? JSON.parse(text) : null }
+}
+
+/** one install of an app: a voter id, and the headers its kit sends */
+export class Install {
+	voter = crypto.randomUUID()
+
+	constructor(
+		public app = "kept",
+		public device: string | null = "iphone",
+		public version: string | null = "1.16",
+		public country: string | null = "GR",
+		public bindings: Partial<Bindings> = {},
+	) {}
+
+	async send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+		const init: RequestInit & { cf?: { country: string } } = {
+			method,
+			headers: {
+				"X-Ideas-Voter": this.voter,
+				...(this.device ? { "X-Ideas-Device": this.device } : {}),
+				...(this.version ? { "X-Ideas-Version": this.version } : {}),
+				...(body === undefined ? {} : { "Content-Type": "application/json" }),
+				...headers,
+			},
+			body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+		}
+		if (this.country) init.cf = { country: this.country }
+		return answer(await call(new Request(`${BASE}/v1/${this.app}${path}`, init), this.bindings))
+	}
+
+	board() {
+		return this.send("GET", "/ideas")
+	}
+
+	async ideas(): Promise<any[]> {
+		const { status, body } = await this.board()
+		if (status !== 200) throw new Error(`board: ${status}`)
+		return body.ideas
+	}
+
+	post(title: string, body = "") {
+		return this.send("POST", "/ideas", { title, body })
+	}
+
+	/** posts an idea and gives back its id */
+	async idea(title = "An idea worth having", body = "") {
+		const { status, body: answer } = await this.post(title, body)
+		if (status !== 201) throw new Error(`post: ${status} ${JSON.stringify(answer)}`)
+		return answer.idea.id as string
+	}
+
+	vote(id: string) {
+		return this.send("PUT", `/ideas/${id}/vote`)
+	}
+
+	unvote(id: string) {
+		return this.send("DELETE", `/ideas/${id}/vote`)
+	}
+
+	report(id: string, body?: unknown) {
+		return this.send("POST", `/ideas/${id}/report`, body)
+	}
+
+	seen() {
+		return this.send("POST", "/seen")
+	}
+}
+
+/** the admin api, open as under `wrangler dev` with ADMIN_OPEN=1 */
+export async function admin(method: string, path: string, body?: unknown, bindings: Partial<Bindings> = {}) {
+	return answer(
+		await call(
+			new Request(`${BASE}/admin/api${path}`, {
+				method,
+				headers: body === undefined ? {} : { "Content-Type": "application/json" },
+				body: body === undefined ? undefined : JSON.stringify(body),
+			}),
+			{ ADMIN_OPEN: "1", ...bindings },
+		),
+	)
+}
+
+/** an approved idea, added by the admin */
+export async function approvedIdea(app: string, title: string, status = "idea", bindings: Partial<Bindings> = {}) {
+	const { status: code, body } = await admin("POST", `/${app}/ideas`, { title, status }, bindings)
+	if (code !== 201) throw new Error(`admin add: ${code} ${JSON.stringify(body)}`)
+	return body.idea.id as string
+}
+
+/** a vote put straight into the database, at a given time */
+export async function seedVote(app: string, idea: string, voter: string, at: number) {
+	await db
+		.prepare("insert into votes (idea, voter, app, created_at) values (?1, ?2, ?3, ?4)")
+		.bind(idea, voter, app, at)
+		.run()
+}
+
+/** `seen` rows put straight into the database, `days` ago each */
+export async function seedSeen(app: string, voter: string, days: number[], now = Date.now()) {
+	for (const n of days) {
+		await db
+			.prepare("insert or ignore into seen (app, voter, day) values (?1, ?2, ?3)")
+			.bind(app, voter, daysAgo(n, now))
+			.run()
+	}
+}
+
+/** every row in every table of ours that mentions `text` */
+export async function traces(text: string) {
+	const { results: tables } = await db
+		.prepare(
+			"select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like '_cf_%' and name != 'd1_migrations'",
+		)
+		.all<{ name: string }>()
+	if (tables.length < 5) throw new Error("expected the five tables")
+	const found: string[] = []
+	for (const { name } of tables) {
+		const { results } = await db.prepare(`select * from ${name}`).all()
+		for (const row of results) if (JSON.stringify(row).includes(text)) found.push(name)
+	}
+	return found
+}
+
+export async function voterRow(app: string, voter: string) {
+	return db
+		.prepare("select * from voters where app = ?1 and voter = ?2")
+		.bind(app, voter)
+		.first<Record<string, unknown>>()
+}
