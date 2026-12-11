@@ -32,6 +32,7 @@ const state = {
 	adding: { title: "", body: "", status: "idea" },
 	saved: false,
 	error: null,
+	jump: false,
 }
 
 // ---------- dom ----------
@@ -59,9 +60,19 @@ function svg(tag, attributes, ...children) {
 	return el
 }
 
-function section(number, title, right) {
-	return h("div", { class: "sec" }, h("span", { class: "n" }, number), h("span", {}, title), h("span", { class: "rule" }), right)
+function section(number, title, right, id) {
+	return h(
+		"div",
+		{ class: "sec", id },
+		h("span", { class: "n" }, number),
+		h("span", { class: "tt" }, title),
+		h("span", { class: "rule" }),
+		right,
+	)
 }
+
+/** one column (phones, narrow windows): the idea sits under the list, so a tap scrolls to it */
+const oneColumn = () => window.matchMedia("(max-width:1320px)").matches
 
 // ---------- words ----------
 
@@ -291,8 +302,8 @@ function topBar() {
 		h(
 			"span",
 			{ class: "side" },
-			OPEN ? h("span", { class: "warn" }, "OPEN, NO SIGN-IN · LOCAL ONLY") : "SIGNED IN",
-			" · ",
+			OPEN ? h("span", { class: "warn" }, "OPEN, NO SIGN-IN · LOCAL ONLY") : h("span", { class: "who" }, "SIGNED IN"),
+			h("span", { class: "dot" }, " · "),
 			h("a", { href: page, target: "_blank", rel: "noopener" }, "PUBLIC PAGE ↗"),
 		),
 	)
@@ -317,7 +328,7 @@ function waitingPanel(overview) {
 							idea.version,
 							ago(idea.createdAt, overview.now),
 						].filter(Boolean)
-						const looksLike = idea.similar.length > 0 ? ` · LOOKS LIKE: ${idea.similar.map((s) => s.title).join(", ")}` : ""
+						const looksLike = idea.similar.map((s) => s.title).join(", ")
 						const picking = state.merging === idea.id
 						let picked = idea.similar[0] ? idea.similar[0].id : all[0] ? all[0].id : ""
 						return h(
@@ -328,8 +339,10 @@ function waitingPanel(overview) {
 								{ class: "what" },
 								h("b", {}, idea.title),
 								idea.body ? h("div", { class: "body" }, idea.body) : null,
-								h("div", { class: "sm" }, from.join(" · "), looksLike),
+								h("div", { class: "sm" }, from.join(" · ")),
+								looksLike ? h("div", { class: "sm like" }, `LOOKS LIKE: ${looksLike}`) : null,
 							),
+							h("div", { class: "acts" },
 							h("button", { class: "btn", onclick: () => approve(idea.id) }, "APPROVE"),
 							h(
 								"button",
@@ -345,6 +358,7 @@ function waitingPanel(overview) {
 								"MERGE INTO…",
 							),
 							h("button", { class: "btn ghost", onclick: () => reject(idea) }, "REJECT"),
+							),
 							picking
 								? h(
 										"div",
@@ -407,8 +421,12 @@ function addForm() {
 			maxLength: 600,
 			oninput: field("body"),
 		}),
-		statusSelect(adding.status, (status) => (adding.status = status)),
-		h("button", { class: "btn", type: "submit" }, "ADD IDEA"),
+		h(
+			"div",
+			{ class: "addrow" },
+			statusSelect(adding.status, (status) => (adding.status = status)),
+			h("button", { class: "btn", type: "submit" }, "ADD IDEA"),
+		),
 	)
 }
 
@@ -431,6 +449,7 @@ function ideasTable(overview) {
 					h("option", { value: key, selected: key === state.sort }, `SORT: ${label}`),
 				),
 			),
+			"list",
 		),
 		addForm(),
 		h(
@@ -454,7 +473,7 @@ function ideasTable(overview) {
 							"div",
 							{
 								class: `tr${idea.id === state.idea ? " cur" : ""}${closed ? " closed" : ""}`,
-								onclick: () => (location.hash = `${state.app}/${idea.id}`),
+								onclick: () => openIdea(idea.id),
 							},
 							h(
 								"span",
@@ -471,11 +490,12 @@ function ideasTable(overview) {
 									onclick: (event) => event.stopPropagation(),
 								}),
 							),
-							h("span", { class: "c3" }, h("b", {}, idea.votes)),
+							h("span", { class: "c3" }, h("b", {}, idea.votes), h("em", { class: "ph" }, " VOTES")),
 							h(
 								"span",
 								{ class: "c4" },
 								h("b", { class: activeClass(idea.active, idea.votes) }, idea.active),
+								h("em", { class: "ph" }, " ACTIVE ·"),
 								h("em", {}, ` ${pct(idea.active, idea.votes)}%`),
 							),
 							h("span", { class: "c5" }, idea.newestVote ? ago(idea.newestVote, overview.now) : "—"),
@@ -504,7 +524,12 @@ function ideaPanel(now) {
 	}
 	const history = idea.history.map((step) => `${LABEL[step.status]} ${date(step.at)}`).join(" → ")
 	return [
-		section("03", idea.title),
+		section(
+			"03",
+			idea.title,
+			h("button", { class: "up", onclick: () => document.getElementById("list").scrollIntoView({ behavior: "smooth" }) }, "↑ ALL IDEAS"),
+			"idea",
+		),
 		h(
 			"div",
 			{ class: "panel pad" },
@@ -519,20 +544,28 @@ function ideaPanel(now) {
 			h(
 				"div",
 				{ class: "form" },
-				h("label", { htmlFor: "f-status" }, "STATUS"),
-				statusSelect(value("status"), (status) => {
-					draft.status = status
-					state.saved = false
-				}, { id: "f-status" }),
-				h("label", { htmlFor: "f-shipped" }, "SHIPPED IN"),
-				h("input", {
-					id: "f-shipped",
-					class: "inp",
-					placeholder: "E.G. 1.16",
-					maxLength: 16,
-					value: value("shippedIn"),
-					oninput: field("shippedIn"),
-				}),
+				h(
+					"div",
+					{ class: "fld" },
+					h("label", { htmlFor: "f-status" }, "STATUS"),
+					statusSelect(value("status"), (status) => {
+						draft.status = status
+						state.saved = false
+					}, { id: "f-status" }),
+				),
+				h(
+					"div",
+					{ class: "fld" },
+					h("label", { htmlFor: "f-shipped" }, "SHIPPED IN"),
+					h("input", {
+						id: "f-shipped",
+						class: "inp",
+						placeholder: "E.G. 1.16",
+						maxLength: 16,
+						value: value("shippedIn"),
+						oninput: field("shippedIn"),
+					}),
+				),
 			),
 			h("label", { class: "lbl", htmlFor: "f-note" }, "NOTE FOR EVERYONE"),
 			h("textarea", {
@@ -681,11 +714,30 @@ async function start() {
 	})
 }
 
+function jumpToIdea() {
+	state.jump = false
+	const idea = document.getElementById("idea")
+	if (idea) idea.scrollIntoView({ behavior: "smooth" })
+}
+
+/** a tap on a row: shows the idea, and on one column scrolls down to it */
+function openIdea(id) {
+	state.jump = oneColumn()
+	const hash = `#${state.app}/${id}`
+	if (location.hash === hash) {
+		if (state.jump) jumpToIdea()
+		return
+	}
+	location.hash = hash
+}
+
 window.addEventListener("hashchange", () => {
 	readHash()
 	act(async () => {
 		if (!state.overviews[state.app]) await loadApp()
 		await loadIdea()
+	}).then(() => {
+		if (state.jump) jumpToIdea()
 	})
 })
 
