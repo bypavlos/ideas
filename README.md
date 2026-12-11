@@ -1,0 +1,57 @@
+# ideas
+
+Feature requests and votes inside the apps: Kept first, then Logged and Pooled. No accounts. Each app
+install gets a random voter id, has one vote per idea, and can post ideas. A new idea waits for the
+owner to approve it before anyone else sees it. Then the board shows what's planned, what's being
+worked on and what shipped.
+
+Three parts, one contract:
+
+- **`worker/`**: the server. A Cloudflare Worker with D1 at `ideas.quadcodes.dev`. It has the app API
+  (`/v1/:app/...`), the admin page (`/admin`, behind Cloudflare Access) and a public page per app
+  (`/kept`, `/logged`, `/pooled`). The API contract the kits build against is in
+  [`worker/README.md`](worker/README.md).
+- **`apple/`** (to come): a Swift package with the SwiftUI board.
+- **`android/`** (to come): a Kotlin library with the Compose board.
+
+## Working on the worker
+
+```bash
+cd worker
+bun install
+bun run test       # vitest in workerd, against a local d1 with the migrations applied
+bun run typecheck  # generates worker-configuration.d.ts, then tsc
+bun run dev        # applies the migrations locally, then wrangler dev on http://127.0.0.1:8798
+```
+
+`bun run dev` sets `ADMIN_OPEN=1`, so `/admin` opens without signing in. Never set it on the deployed
+worker. The local database lives in `worker/.wrangler/`.
+
+## Deploying
+
+Once:
+
+```bash
+cd worker
+bunx wrangler d1 create ideas    # copy the id it prints into wrangler.jsonc, d1_databases[0].database_id
+```
+
+Then, for every schema change and every release:
+
+```bash
+bunx wrangler d1 migrations apply ideas --remote
+bunx wrangler deploy
+```
+
+`wrangler deploy` also adds the `ideas.quadcodes.dev` custom domain and the daily cron (03:30 UTC),
+which deletes check-ins older than 90 days.
+
+`/admin` answers 503 "not locked yet" until it's locked:
+
+1. In Cloudflare Zero Trust, add a self-hosted Access application for `ideas.quadcodes.dev/admin`
+   (it covers everything under it), with a policy that lets in only the owner's sign-in.
+2. In `wrangler.jsonc`, set `ACCESS_TEAM` to the team name (the `<team>` in
+   `<team>.cloudflareaccess.com`) and `ACCESS_AUD` to the application's audience (AUD) tag, then deploy.
+
+The worker then checks the `Cf-Access-Jwt-Assertion` header on every `/admin` request itself, so a
+mistake in the Access setup fails closed (403).
