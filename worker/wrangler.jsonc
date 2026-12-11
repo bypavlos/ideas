@@ -28,8 +28,8 @@
 		"APPS": "kept,logged,pooled",
 		// cloudflare access in front of /admin: the team name (<team>.cloudflareaccess.com) and the
 		// application's audience tag. /admin answers 503 until both are set
-		"ACCESS_TEAM": "",
-		"ACCESS_AUD": "",
+		"ACCESS_TEAM": "pvinis",
+		"ACCESS_AUD": "a81ca097b9b7cdc8d50a2a90eb4b553fefef15a036aab3899ebbfabbe40e3edc",
 	},
 	// 8787 is wrangler's default and often taken
 	"dev": { "port": 8798 },

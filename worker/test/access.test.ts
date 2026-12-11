@@ -85,7 +85,6 @@ describe("before access is set up", () => {
 	it("is a 503 for everything under /admin", async () => {
 		const jwt = await token()
 		for (const bindings of [
-			{},
 			{ ACCESS_TEAM: "", ACCESS_AUD: "" },
 			{ ACCESS_TEAM: TEAM, ACCESS_AUD: "" },
 			{ ACCESS_TEAM: "", ACCESS_AUD: AUD },
@@ -111,6 +110,14 @@ describe("before access is set up", () => {
 })
 
 describe("once access is set up", () => {
+	it("is locked with the shipped wrangler.jsonc", async () => {
+		for (const path of PATHS) {
+			const response = await request(path, undefined, {})
+			expect(response.status, path).toBe(403)
+			expect(await response.text()).toBe("forbidden\n")
+		}
+	})
+
 	it("is a 403 with no token", async () => {
 		for (const path of PATHS) {
 			const response = await request(path)
