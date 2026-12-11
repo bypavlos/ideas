@@ -9,7 +9,7 @@
 			"binding": "DB",
 			"database_name": "ideas",
 			// the id `wrangler d1 create ideas` prints. local dev and the tests don't need it
-			"database_id": "FILL-IN-THE-ID-FROM-wrangler-d1-create-ideas",
+			"database_id": "fe06ff35-e370-4d12-b68b-f65902f0e50c",
 			"migrations_dir": "migrations",
 		},
 	],
