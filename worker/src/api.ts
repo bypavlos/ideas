@@ -1,0 +1,280 @@
+// the calls the apps make, /v1/:app/.... the contract is in ../README.md, for this and the kits
+
+import {
+	type Bindings,
+	bodyObject,
+	DAY,
+	ideaIdPattern,
+	json,
+	length,
+	newIdeaId,
+	noContent,
+	notFound,
+	refuse,
+	startOfUtcDay,
+	utcDay,
+	wrongMethod,
+} from "./http"
+import { appIdea, boardOrder, type IdeaRow, isApproved, isOpen } from "./ideas"
+
+// a voter's limits, per app
+export const MAX_WAITING = 3
+export const POSTS_PER_DAY = 5
+export const VOTES_PER_DAY = 100
+// done and declined ideas leave the board after this
+const SHOWN_CLOSED_MS = 365 * DAY
+
+const voterPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const DEVICES = new Set(["iphone", "ipad", "mac", "android", "tablet"])
+
+/** who's calling: the install's voter id, and what the headers and cloudflare say about it */
+type Caller = {
+	voter: string
+	device: string | null
+	version: string | null
+	country: string | null
+}
+
+function callerOf(request: Request): Caller | Response {
+	const voter = request.headers.get("X-Ideas-Voter")
+	if (!voter || !voterPattern.test(voter)) {
+		return refuse(400, "bad_voter", "X-Ideas-Voter must be a lowercase uuid v4")
+	}
+	// the other two are only stored, so a bad one is dropped rather than refused
+	const device = request.headers.get("X-Ideas-Device")
+	const version = request.headers.get("X-Ideas-Version")?.trim()
+	const country = (request as { cf?: { country?: unknown } }).cf?.country
+	return {
+		voter,
+		device: device && DEVICES.has(device) ? device : null,
+		version: version && /^[\x20-\x7e]{1,16}$/.test(version) ? version : null,
+		country: typeof country === "string" && /^[A-Z0-9]{2}$/.test(country) ? country : null,
+	}
+}
+
+/** a voter's row, made or refreshed. only on the writes that make a voter: post, vote, report */
+function upsertVoter(db: D1Database, app: string, caller: Caller) {
+	return db
+		.prepare(
+			`insert into voters (app, voter, device, version, country) values (?1, ?2, ?3, ?4, ?5)
+			on conflict (app, voter) do update set device = coalesce(excluded.device, device),
+				version = coalesce(excluded.version, version), country = coalesce(excluded.country, country)`,
+		)
+		.bind(app, caller.voter, caller.device, caller.version, caller.country)
+}
+
+export async function api(request: Request, env: Bindings, app: string, rest: string[]) {
+	const [first, id, action, ...extra] = rest
+	if (extra.length > 0) return notFound()
+	let handler: ((caller: Caller) => Promise<Response>) | undefined
+	let methods: string[] = []
+	if (first === "ideas" && id === undefined) {
+		methods = ["GET", "POST"]
+		handler = (caller) =>
+			request.method === "GET" ? board(env, app, caller) : post(request, env, app, caller)
+	} else if (first === "ideas" && id !== undefined && action === "vote") {
+		methods = ["PUT", "DELETE"]
+		handler = (caller) => vote(env, app, id, caller, request.method === "PUT")
+	} else if (first === "ideas" && id !== undefined && action === "report") {
+		methods = ["POST"]
+		handler = (caller) => report(request, env, app, id, caller)
+	} else if (first === "seen" && id === undefined) {
+		methods = ["POST"]
+		handler = (caller) => seen(env, app, caller)
+	}
+	if (!handler) return notFound()
+	if (!methods.includes(request.method)) return wrongMethod()
+	const caller = callerOf(request)
+	if (caller instanceof Response) return caller
+	return handler(caller)
+}
+
+type BoardRow = IdeaRow & { votes: number; voted_at: number | null }
+
+/** GET /v1/:app/ideas: the board, and this voter's own ideas still waiting. records nothing */
+async function board(env: Bindings, app: string, caller: Caller) {
+	const now = Date.now()
+	const { results } = await env.DB.prepare(
+		`select i.*, (select count(*) from votes v where v.idea = i.id) as votes,
+			(select created_at from votes v where v.idea = i.id and v.voter = ?2) as voted_at
+		from ideas i
+		where i.app = ?1 and (
+			i.status in ('idea', 'planned', 'working')
+			or (i.status in ('done', 'declined') and i.status_at >= ?3)
+			or (i.status = 'waiting' and i.author = ?2)
+		)`,
+	)
+		.bind(app, caller.voter, now - SHOWN_CLOSED_MS)
+		.all<BoardRow>()
+	const ideas = results.map((row) => appIdea(row, row.votes, row.voted_at, caller.voter))
+	return json({ ideas: ideas.sort(boardOrder) })
+}
+
+/** an idea's title and body from a request, trimmed, or why not */
+export function ideaText(body: Record<string, unknown>): { title: string; body: string } | string {
+	if (typeof body.title !== "string") return "title must be a string"
+	if (body.body !== undefined && body.body !== null && typeof body.body !== "string") {
+		return "body must be a string"
+	}
+	const title = body.title.trim()
+	const text = typeof body.body === "string" ? body.body.trim() : ""
+	if (length(title) < 3 || length(title) > 80) return "title must be 3 to 80 characters"
+	if (length(text) > 600) return "body must be at most 600 characters"
+	return { title, body: text }
+}
+
+/** POST /v1/:app/ideas: a new idea, waiting for the admin, with the poster's vote on it */
+async function post(request: Request, env: Bindings, app: string, caller: Caller) {
+	const body = await bodyObject(request)
+	if (!body) return refuse(400, "bad_body", "expected a json object")
+	const text = ideaText(body)
+	if (typeof text === "string") return refuse(400, "bad_idea", text)
+
+	const now = Date.now()
+	const mine = await env.DB.prepare(
+		`select coalesce(sum(status = 'waiting'), 0) as waiting, coalesce(sum(created_at >= ?3), 0) as today
+		from ideas where app = ?1 and author = ?2`,
+	)
+		.bind(app, caller.voter, startOfUtcDay(now))
+		.first<{ waiting: number; today: number }>()
+	if ((mine?.waiting ?? 0) >= MAX_WAITING) {
+		return refuse(429, "too_many_waiting", `at most ${MAX_WAITING} ideas can wait at once`)
+	}
+	if ((mine?.today ?? 0) >= POSTS_PER_DAY) {
+		return refuse(429, "too_many_posts", `at most ${POSTS_PER_DAY} ideas a day`)
+	}
+
+	const row: IdeaRow = {
+		id: newIdeaId(),
+		app,
+		title: text.title,
+		body: text.body,
+		status: "waiting",
+		note: null,
+		shipped_in: null,
+		author: caller.voter,
+		created_at: now,
+		approved_at: null,
+		status_at: now,
+		history: "[]",
+		merged_into: null,
+	}
+	await env.DB.batch([
+		env.DB.prepare(
+			`insert into ideas (id, app, title, body, status, author, created_at, status_at, history)
+			values (?1, ?2, ?3, ?4, 'waiting', ?5, ?6, ?6, '[]')`,
+		).bind(row.id, app, row.title, row.body, caller.voter, now),
+		env.DB.prepare("insert into votes (idea, voter, app, created_at) values (?1, ?2, ?3, ?4)").bind(
+			row.id,
+			caller.voter,
+			app,
+			now,
+		),
+		upsertVoter(env.DB, app, caller),
+	])
+	return json({ idea: appIdea(row, 1, now, caller.voter) }, 201)
+}
+
+/** an idea this voter can see: approved, or their own waiting one */
+async function visibleIdea(env: Bindings, app: string, id: string, voter: string) {
+	if (!ideaIdPattern.test(id)) return null
+	const row = await env.DB.prepare("select * from ideas where id = ?1 and app = ?2")
+		.bind(id, app)
+		.first<IdeaRow>()
+	if (!row) return null
+	if (isApproved(row.status) || (row.status === "waiting" && row.author === voter)) return row
+	return null
+}
+
+/** PUT and DELETE /v1/:app/ideas/:id/vote, both idempotent */
+async function vote(env: Bindings, app: string, id: string, caller: Caller, on: boolean) {
+	const idea = await visibleIdea(env, app, id, caller.voter)
+	if (!idea) return notFound()
+	if (!isOpen(idea.status) && idea.status !== "waiting") {
+		return refuse(409, "closed", `votes are closed on an idea that's ${idea.status}`)
+	}
+	const db = env.DB
+	const now = Date.now()
+	const today = utcDay(now)
+	const existing = await db
+		.prepare("select created_at from votes where idea = ?1 and voter = ?2")
+		.bind(id, caller.voter)
+		.first<{ created_at: number }>()
+
+	const count = () =>
+		db.prepare("select count(*) as n from votes where idea = ?1").bind(id).first<{ n: number }>()
+
+	if (!on) {
+		// taking a vote back records nothing about the voter
+		if (existing) {
+			await db.prepare("delete from votes where idea = ?1 and voter = ?2").bind(id, caller.voter).run()
+		}
+		return json({ votes: (await count())?.n ?? 0, voted: false })
+	}
+
+	if (existing) {
+		await upsertVoter(db, app, caller).run()
+		return json({ votes: (await count())?.n ?? 0, voted: true, votedAt: existing.created_at })
+	}
+	const limit = await db
+		.prepare("select vote_day, vote_count from voters where app = ?1 and voter = ?2")
+		.bind(app, caller.voter)
+		.first<{ vote_day: string | null; vote_count: number }>()
+	if (limit?.vote_day === today && limit.vote_count >= VOTES_PER_DAY) {
+		return refuse(429, "too_many_votes", `at most ${VOTES_PER_DAY} votes a day`)
+	}
+	await db.batch([
+		db
+			.prepare(
+				"insert or ignore into votes (idea, voter, app, created_at) values (?1, ?2, ?3, ?4)",
+			)
+			.bind(id, caller.voter, app, now),
+		db
+			.prepare(
+				`insert into voters (app, voter, device, version, country, vote_day, vote_count)
+				values (?1, ?2, ?3, ?4, ?5, ?6, 1)
+				on conflict (app, voter) do update set device = coalesce(excluded.device, device),
+					version = coalesce(excluded.version, version), country = coalesce(excluded.country, country),
+					vote_count = case when vote_day = excluded.vote_day then vote_count + 1 else 1 end,
+					vote_day = excluded.vote_day`,
+			)
+			.bind(app, caller.voter, caller.device, caller.version, caller.country, today),
+	])
+	return json({ votes: (await count())?.n ?? 0, voted: true, votedAt: now })
+}
+
+/** POST /v1/:app/ideas/:id/report: one per voter per idea, a second one changes nothing */
+async function report(request: Request, env: Bindings, app: string, id: string, caller: Caller) {
+	const body = await bodyObject(request, true)
+	if (!body) return refuse(400, "bad_body", "expected a json object")
+	const reason = body.reason
+	if (reason !== undefined && reason !== null && typeof reason !== "string") {
+		return refuse(400, "bad_reason", "reason must be a string")
+	}
+	const text = typeof reason === "string" ? reason.trim() : ""
+	if (length(text) > 200) return refuse(400, "bad_reason", "reason must be at most 200 characters")
+	const idea = await visibleIdea(env, app, id, caller.voter)
+	if (!idea) return notFound()
+	await env.DB.batch([
+		env.DB.prepare(
+			"insert or ignore into reports (idea, voter, reason, created_at) values (?1, ?2, ?3, ?4)",
+		).bind(id, caller.voter, text || null, Date.now()),
+		upsertVoter(env.DB, app, caller),
+	])
+	return noContent()
+}
+
+/** POST /v1/:app/seen: today's check-in, kept only for a voter with a vote or a post here */
+async function seen(env: Bindings, app: string, caller: Caller) {
+	await env.DB.prepare(
+		`insert into seen (app, voter, day, version, device, country)
+		select ?1, ?2, ?3, ?4, ?5, ?6
+		where exists (select 1 from votes where app = ?1 and voter = ?2)
+			or exists (select 1 from ideas where app = ?1 and author = ?2)
+		on conflict (app, voter, day) do update set version = excluded.version,
+			device = excluded.device, country = excluded.country`,
+	)
+		.bind(app, caller.voter, utcDay(Date.now()), caller.version, caller.device, caller.country)
+		.run()
+	return noContent()
+}
