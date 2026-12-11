@@ -11,8 +11,28 @@ Three parts, one contract:
   (`/v1/:app/...`), the admin page (`/admin`, behind Cloudflare Access) and a public page per app
   (`/kept`, `/logged`, `/pooled`). The API contract the kits build against is in
   [`worker/README.md`](worker/README.md).
-- **`apple/`** (to come): a Swift package with the SwiftUI board.
+- **`apple/`**: IdeasKit, a Swift package with the client and the SwiftUI board (iOS 17+). The
+  package manifest is `Package.swift` at the root, so an app adds this repo by its URL and a tag.
 - **`android/`** (to come): a Kotlin library with the Compose board.
+
+## Working on the Swift kit
+
+```bash
+swift test   # the client against a stubbed server, on the Mac
+```
+
+In an app (Kept's `project.yml`, with XcodeGen):
+
+```yaml
+packages:
+  IdeasKit:
+    url: https://github.com/bypavlos/ideas
+    exactVersion: 0.1.0
+```
+
+`Ideas(app: "kept", appName: "Kept", version:, deviceName:, sharesActivity:)` holds the board.
+`IdeasBoard(ideas:)` is the screen, `IdeasBadge(ideas:)` the pill for the row that leads to it, and
+`IdeasNoticeCard(ideas:onOpen:)` the one-time card for people who had the app before the board came.
 
 ## Working on the worker
 
