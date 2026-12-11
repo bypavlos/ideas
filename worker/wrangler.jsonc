@@ -1,0 +1,36 @@
+// the ideas board at ideas.quadcodes.dev: `bun run deploy`. setting it up once is in ../README.md
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "ideas",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-10-01",
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "ideas",
+			// the id `wrangler d1 create ideas` prints. local dev and the tests don't need it
+			"database_id": "FILL-IN-THE-ID-FROM-wrangler-d1-create-ideas",
+			"migrations_dir": "migrations",
+		},
+	],
+	// the admin page's font and script. /admin/* goes through the worker first, for the access check
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"run_worker_first": ["/admin", "/admin/*"],
+	},
+	"routes": [{ "pattern": "ideas.quadcodes.dev", "custom_domain": true }],
+	"workers_dev": false,
+	// drops check-ins older than 90 days
+	"triggers": { "crons": ["30 3 * * *"] },
+	"vars": {
+		// the boards there are, anything else is a 404
+		"APPS": "kept,logged,pooled",
+		// cloudflare access in front of /admin: the team name (<team>.cloudflareaccess.com) and the
+		// application's audience tag. /admin answers 503 until both are set
+		"ACCESS_TEAM": "",
+		"ACCESS_AUD": "",
+	},
+	// 8787 is wrangler's default and often taken
+	"dev": { "port": 8798 },
+}
