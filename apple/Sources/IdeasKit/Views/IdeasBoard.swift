@@ -134,12 +134,17 @@
 		/// the suggest sheet. `covered`: something of the board's own is over
 		/// this screen, and shows it instead.
 		func problemAlert(_ ideas: Ideas, covered: Bool = false) -> some View {
-			modifier(ProblemAlert(ideas: ideas, covered: covered))
+			modifier(ProblemAlert(problem: Binding(get: { ideas.problem }, set: { ideas.problem = $0 }), covered: covered))
+		}
+
+		/// The same for bug reports: a screenshot that didn't go up, say.
+		func problemAlert(_ bugs: BugReports, covered: Bool = false) -> some View {
+			modifier(ProblemAlert(problem: Binding(get: { bugs.problem }, set: { bugs.problem = $0 }), covered: covered))
 		}
 	}
 
 	private struct ProblemAlert: ViewModifier {
-		let ideas: Ideas
+		let problem: Binding<String?>
 		let covered: Bool
 		/// Off while another screen is pushed over this one.
 		@State private var onScreen = false
@@ -151,13 +156,13 @@
 				.alert(
 					"Didn't go through",
 					isPresented: Binding(
-						get: { onScreen && !covered && ideas.problem != nil },
-						set: { if !$0 { ideas.problem = nil } }
+						get: { onScreen && !covered && problem.wrappedValue != nil },
+						set: { if !$0 { problem.wrappedValue = nil } }
 					)
 				) {
 					Button("OK", role: .cancel) {}
 				} message: {
-					Text(ideas.problem ?? "")
+					Text(problem.wrappedValue ?? "")
 				}
 		}
 	}

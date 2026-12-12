@@ -50,12 +50,12 @@ public final class Ideas {
 	public var problem: String?
 
 	@ObservationIgnored private let baseURL: URL
-	@ObservationIgnored private let version: String
+	@ObservationIgnored let version: String
 	@ObservationIgnored private let device: String
-	@ObservationIgnored private let defaults: UserDefaults
 	@ObservationIgnored private let voterStore: VoterStore
 	@ObservationIgnored private let session: URLSession
-	@ObservationIgnored private let now: () -> Date
+	@ObservationIgnored let now: () -> Date
+	@ObservationIgnored let defaults: UserDefaults
 	@ObservationIgnored private var voter: String?
 	@ObservationIgnored private var voting: Set<String> = []
 
@@ -349,7 +349,8 @@ public final class Ideas {
 
 	// MARK: - Plumbing
 
-	private func api() -> IdeasAPI {
+	/// The calls as this install, which bug reports make too.
+	func api() -> IdeasAPI {
 		let voter = self.voter ?? voterStore.voterID()
 		self.voter = voter
 		return IdeasAPI(base: baseURL, app: app, voter: voter, device: device, version: version, session: session)
@@ -358,6 +359,9 @@ public final class Ideas {
 	public static func message(_ error: Error) -> String {
 		(error as? IdeasError)?.errorDescription ?? IdeasError.offline.errorDescription ?? ""
 	}
+
+	/// `iphone`, `ipad` or `mac`, as the board's calls say.
+	var deviceKindName: String { device }
 
 	static func deviceKind() -> String {
 		#if os(iOS)

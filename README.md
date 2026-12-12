@@ -32,12 +32,29 @@ In an app (Kept's `project.yml`, with XcodeGen):
 packages:
   IdeasKit:
     url: https://github.com/bypavlos/ideas
-    exactVersion: 0.1.0
+    exactVersion: 0.2.0
 ```
 
 `Ideas(app: "kept", appName: "Kept", version:, deviceName:, sharesActivity:)` holds the board.
 `IdeasBoard(ideas:)` is the screen, `IdeasBadge(ideas:)` the pill for the row that leads to it, and
 `IdeasNoticeCard(ideas:onOpen:)` the one-time card for people who had the app before the board came.
+
+Bug reports hang off the same `Ideas`:
+
+```swift
+let bugs = BugReports(
+  ideas: ideas,
+  pool: { /* the device pool: its key, this device's id, the pool's names, the last sync */ },
+  log: { await Task.detached { BugReports.recentLog(subsystem: "com.example.app", categories: ["sync"]) }.value },
+  logNote: "What the app noted in the last day. No names.",
+  model: "iPhone 16 Pro"
+)
+```
+
+`BugReportsList(bugs:)` is the screen (the button to report one, and the pool's reports),
+`BugReportsBadge(bugs:)` the pill for its row. Call `bugs.appOpened()` when the app comes to the front,
+so news shows without opening the list. The pool's key never leaves the device: the server gets a tag
+made from it, and device names become a short code per device that the pool turns back into names.
 
 ## Working on the worker
 

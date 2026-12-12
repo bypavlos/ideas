@@ -97,6 +97,11 @@
 	}
 
 	enum IdeaDate {
+		/// "Today", or a short date.
+		static func day(_ date: Date) -> String {
+			Calendar.current.isDateInToday(date) ? String(localized: "Today") : short(date)
+		}
+
 		/// "4 Dec", or "4 Dec 2025" from another year.
 		static func short(_ date: Date) -> String {
 			let thisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
@@ -121,13 +126,18 @@
 
 		public var body: some View {
 			if ideas.notice != .done {
-				pill(Text("New"))
+				BadgePill(text: Text("New"))
 			} else if ideas.updates > 0 {
-				pill(ideas.updates == 1 ? Text("1 update") : Text("\(ideas.updates) updates"))
+				BadgePill(text: ideas.updates == 1 ? Text("1 update") : Text("\(ideas.updates) updates"))
 			}
 		}
+	}
 
-		private func pill(_ text: Text) -> some View {
+	/// A small filled pill in the app's accent, at the end of a row.
+	struct BadgePill: View {
+		let text: Text
+
+		var body: some View {
 			text
 				.font(.footnote.weight(.semibold))
 				.foregroundStyle(.white)
