@@ -58,12 +58,16 @@
 					} footer: {
 						Text("If you can make it happen again, the steps help most.")
 					}
+					// The tiles go in the footer, not a row: a row is clipped to the
+					// card's rounded corners (26pt on iOS 26), which cut the tiles'
+					// left corners off, dashes and all. The bottom inset keeps the
+					// gap to the next section that the row had.
 					Section {
-						screenshots
-							.listRowBackground(Color.clear)
-							.listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
 					} header: {
 						optional(Text("Screenshots"), Text("up to 3"))
+					} footer: {
+						screenshots
+							.listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 21, trailing: 0))
 					}
 					Section {
 						TextField("you@example.com", text: $draft.email)
