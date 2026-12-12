@@ -32,6 +32,7 @@ describe("sending a report", () => {
 			status: "new",
 			deviceRef: "0a1b2c3d4e5f6789",
 			screenshots: 0,
+			withLog: true,
 			mine: true,
 		})
 		expect(body.bug.history).toEqual([{ status: "new", at: body.bug.createdAt }])
@@ -91,6 +92,15 @@ describe("sending a report", () => {
 		expect(JSON.parse((await row(id))!.device)).toEqual({ model: "Pixel 9", on: "true" })
 		const none = await install.bug({ device: ["not", "an", "object"] })
 		expect((await row(none))!.device).toBe("{}")
+	})
+
+	it("tells the app whether a log went with it, not what it says", async () => {
+		const install = new Install()
+		await install.bug({ body: "Sent without a log" })
+		await install.bug({ body: "Sent with an empty log", logs: "  " })
+		await install.bug({ body: "Sent with a log", logs: "12:00 relay connected" })
+		const seen = Object.fromEntries((await install.bugs()).map((bug) => [bug.title, bug.withLog]))
+		expect(seen).toEqual({ "Sent without a log": false, "Sent with an empty log": false, "Sent with a log": true })
 	})
 
 	it("keeps the newest part of logs that are too long", async () => {

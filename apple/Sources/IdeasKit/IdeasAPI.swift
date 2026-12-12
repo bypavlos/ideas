@@ -26,13 +26,26 @@ public enum IdeasError: LocalizedError, Equatable, Sendable {
 				String(localized: "That's five ideas today. Try again tomorrow.")
 			case "too_many_votes":
 				String(localized: "That's a lot of votes for one day. Try again tomorrow.")
+			case "too_many_reports":
+				String(localized: "That's five reports today. Try again tomorrow.")
 			default:
 				String(localized: "Too many for now. Try again later.")
 			}
 		case .refused(let code):
-			code == "bad_idea"
-				? String(localized: "The title needs 3 to 80 characters, and the detail at most 600.")
-				: String(localized: "That didn't go through. Try again in a bit.")
+			switch code {
+			case "bad_idea":
+				String(localized: "The title needs 3 to 80 characters, and the detail at most 600.")
+			case "bad_bug":
+				String(localized: "What went wrong needs 3 to 2,000 characters, and the email has to look like one.")
+			case "too_big", "bad_image":
+				String(localized: "A screenshot couldn't be sent: it needs to be a PNG or JPEG of at most 1.5 MB.")
+			case "too_late":
+				String(localized: "Screenshots go with a report within an hour of sending it.")
+			case "too_many_screenshots":
+				String(localized: "A report takes up to 3 screenshots.")
+			default:
+				String(localized: "That didn't go through. Try again in a bit.")
+			}
 		case .closed:
 			String(localized: "Votes on this idea are closed.")
 		case .gone:
@@ -60,6 +73,9 @@ struct IdeasAPI: Sendable {
 
 	private struct IdeasList: Decodable { let ideas: [Idea] }
 	private struct Posted: Decodable { let idea: Idea }
+	private struct BugList: Decodable { let bugs: [Bug] }
+	private struct PostedBug: Decodable { let bug: Bug }
+	private struct Screenshots: Decodable { let screenshots: Int }
 	private struct Refusal: Decodable { let code: String }
 
 	func ideas() async throws -> [Idea] {
@@ -84,13 +100,38 @@ struct IdeasAPI: Sendable {
 		_ = try await send(request("POST", "seen"))
 	}
 
-	func request(_ method: String, _ path: String, json: [String: String]? = nil) -> URLRequest {
+	// MARK: Bug reports, with the device pool's tag (`BugReports.poolTag`)
+
+	/// The reports this install and its device pool sent, newest first.
+	func bugs(pool: String?) async throws -> [Bug] {
+		try decode(BugList.self, await send(request("GET", "bugs", pool: pool))).bugs
+	}
+
+	/// A new report: `body`, and `steps`, `email`, `logs` and `device` when there.
+	func postBug(_ fields: [String: Any], pool: String?) async throws -> Bug {
+		var request = request("POST", "bugs", json: fields, pool: pool)
+		request.timeoutInterval = 30
+		return try decode(PostedBug.self, await send(request)).bug
+	}
+
+	/// One screenshot for a report this install just sent, a PNG or JPEG.
+	/// Returns how many the report has now.
+	func screenshot(_ image: Data, type: String, bug id: String, pool: String?) async throws -> Int {
+		var request = request("POST", "bugs/\(id)/screenshots", pool: pool)
+		request.timeoutInterval = 60
+		request.setValue(type, forHTTPHeaderField: "Content-Type")
+		request.httpBody = image
+		return try decode(Screenshots.self, await send(request)).screenshots
+	}
+
+	func request(_ method: String, _ path: String, json: [String: Any]? = nil, pool: String? = nil) -> URLRequest {
 		var request = URLRequest(url: base.appending(path: "v1/\(app)/\(path)"), timeoutInterval: 15)
 		request.httpMethod = method
 		request.setValue("application/json", forHTTPHeaderField: "Accept")
 		request.setValue(voter, forHTTPHeaderField: "X-Ideas-Voter")
 		request.setValue(device, forHTTPHeaderField: "X-Ideas-Device")
 		request.setValue(String(version.prefix(16)), forHTTPHeaderField: "X-Ideas-Version")
+		if let pool { request.setValue(pool, forHTTPHeaderField: "X-Ideas-Pool") }
 		if let json {
 			request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 			request.httpBody = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
@@ -115,6 +156,8 @@ struct IdeasAPI: Sendable {
 		switch status {
 		case 200..<300: return data
 		case 404: throw IdeasError.gone
+		// a report's screenshots: too late, too many, or one already on the way
+		case 409 where ["too_late", "too_many_screenshots", "busy"].contains(code): throw IdeasError.refused(code: code)
 		case 409: throw IdeasError.closed
 		case 429: throw IdeasError.tooMany(code: code)
 		case 400..<500: throw IdeasError.refused(code: code)

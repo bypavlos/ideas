@@ -135,7 +135,7 @@ export function imageType(bytes: Uint8Array): "image/png" | "image/jpeg" | null 
 	return null
 }
 
-/** a report for an app: what its sender sees. no email, no logs, no device data, no issue */
+/** a report for an app: what its sender sees. no email, no log text, no device data, no issue */
 export type AppBug = {
 	id: string
 	title: string
@@ -147,6 +147,8 @@ export type AppBug = {
 	/** the device it was sent from, as its code in the pool: the app knows its name */
 	deviceRef?: string
 	screenshots: number
+	/** the app's log went with it: the log itself stays with the admin */
+	withLog: boolean
 	createdAt: number
 	statusAt: number
 	history: BugHistoryEntry[]
@@ -166,6 +168,7 @@ export function appBug(row: BugRow, screenshots: number, voter: string): AppBug 
 		...(row.shipped_in ? { shippedIn: row.shipped_in } : {}),
 		...(device.ref && deviceRefPattern.test(device.ref) ? { deviceRef: device.ref } : {}),
 		screenshots,
+		withLog: row.logs !== null,
 		createdAt: row.created_at,
 		statusAt: row.status_at,
 		history: JSON.parse(row.history) as BugHistoryEntry[],

@@ -119,7 +119,7 @@ device isn't in a pool. A malformed one is ignored, as if left out. Only the two
 
 ```json
 { "id", "title", "body", "steps", "status", "note"?, "shippedIn"?, "deviceRef"?, "screenshots",
-  "createdAt", "statusAt", "history": [{ "status", "at" }], "mine" }
+  "withLog", "createdAt", "statusAt", "history": [{ "status", "at" }], "mine" }
 ```
 
 - `status`: `new` | `planned` | `working` | `fixed` | `notbug` | `rejected`. `notbug` ("Not a bug")
@@ -128,7 +128,8 @@ device isn't in a pool. A malformed one is ignored, as if left out. Only the two
 - `deviceRef` is `device.ref` from the report, when it had a good one: the sending device's code in
   its pool, which the pool's devices turn back into its name. The name itself never reaches the
   server. `mine`: this install sent it.
-- The email, the logs, the rest of the device data and the GitHub issue never come back to the apps.
+- `screenshots` is how many went with it, `withLog` whether a log did.
+- The email, the log itself, the rest of the device data and the GitHub issue never come back to the apps.
 
 **`POST /v1/:app/bugs`** with `{ "body", "steps"?, "email"?, "logs"?, "device"? }` returns 201
 `{ "bug": Bug }`.
@@ -140,8 +141,8 @@ device isn't in a pool. A malformed one is ignored, as if left out. Only the two
 - `device` is an object of short values: up to 30 keys of `A-Z a-z 0-9 _ . -` (up to 32 characters),
   each a string, number or boolean of at most 200 characters. Anything else is dropped, not refused.
   `name` and `deviceName` are always dropped, and so is a `ref` that isn't 16 lowercase hex
-  characters. The kits send `model`, `os`, `version`, `build`, `language`, `region`, `poolSize`,
-  `lastSync`, `ref` and what the app adds.
+  characters. The kits send `model`, `os`, `version`, `build`, `language`, `poolSize`, `lastSync`,
+  `ref` and what the app adds.
 - At most 5 reports per install and app per UTC day (429 `too_many_reports`).
 
 **`POST /v1/:app/bugs/:id/screenshots`** with a PNG or JPEG as the body returns 201
