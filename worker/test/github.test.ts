@@ -84,7 +84,7 @@ describe("reports on the admin page", () => {
 			steps: "wait a day",
 			email: "me@example.com",
 			logs: "relay: 503",
-			device: { name: "Brown Poppy", model: "iPhone 16" },
+			device: { ref: "00112233aabbccdd", model: "iPhone 16" },
 		})
 		await install.screenshot(id, PNG)
 		await install.screenshot(id, JPEG, "image/jpeg")
@@ -96,7 +96,7 @@ describe("reports on the admin page", () => {
 			steps: "wait a day",
 			email: "me@example.com",
 			logs: "relay: 503",
-			device: { name: "Brown Poppy", model: "iPhone 16" },
+			device: { ref: "00112233aabbccdd", model: "iPhone 16" },
 			files: [
 				{ n: 1, type: "image/png", size: PNG.length },
 				{ n: 2, type: "image/jpeg", size: JPEG.length },
@@ -119,8 +119,10 @@ describe("reports on the admin page", () => {
 		expect(renamed.body.bug).toMatchObject({ title: "Streak resets early", note: "Looking", status: "new" })
 		expect((await admin("POST", `/kept/bugs/${id}`, { status: "done" })).body.code).toBe("bad_status")
 		expect((await admin("POST", `/kept/bugs/${id}`, { title: "x" })).body.code).toBe("bad_title")
-		const rejected = await admin("POST", `/kept/bugs/${id}`, { status: "rejected", note: "Works as meant" })
-		expect(rejected.body.bug.history.map((entry: any) => entry.status)).toEqual(["new", "rejected"])
+		const notBug = await admin("POST", `/kept/bugs/${id}`, { status: "notbug", note: "Works as meant" })
+		expect(notBug.body.bug.status).toBe("notbug")
+		const rejected = await admin("POST", `/kept/bugs/${id}`, { status: "rejected" })
+		expect(rejected.body.bug.history.map((entry: any) => entry.status)).toEqual(["new", "notbug", "rejected"])
 		// nothing went to github without a token, and nothing had to: rejecting a new report opens nothing
 		expect(rejected.body.github).toBeUndefined()
 	})
@@ -188,6 +190,10 @@ describe("github issues for reports", () => {
 		expect(calls[2]).toMatchObject({ method: "PATCH", body: { state: "open" } })
 		await admin("POST", `/kept/bugs/${id}`, { status: "rejected" }, TOKEN)
 		expect(calls[3]).toMatchObject({ method: "PATCH", body: { state: "closed", state_reason: "not_planned" } })
+		// not a bug closes it the same way
+		await admin("POST", `/kept/bugs/${id}`, { status: "working" }, TOKEN)
+		await admin("POST", `/kept/bugs/${id}`, { status: "notbug" }, TOKEN)
+		expect(calls[5]).toMatchObject({ method: "PATCH", body: { state: "closed", state_reason: "not_planned" } })
 		expect(await issueOf("bugs", id)).toBe(issue)
 	})
 

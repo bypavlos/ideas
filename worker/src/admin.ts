@@ -20,6 +20,7 @@ import {
 	issueFromUrl,
 	type Item,
 	openIssue,
+	repoOf,
 	syncIssues,
 } from "./github"
 import {
@@ -45,6 +46,7 @@ import {
 	strip,
 	voterCode,
 } from "./ideas"
+import { sendUpdate } from "./mail"
 import { adminPage } from "./pages"
 
 export async function admin(request: Request, env: Bindings, path: string[]) {
@@ -132,9 +134,18 @@ async function overview(env: Bindings, app: string) {
 	])
 	const stats = await ideaStats(env.DB, app, now)
 	const approved = ideas!.results.map((row) => adminIdea(row, stats.get(row.id)))
+	const bugs = await env.DB.prepare(
+		`select count(*) as total, coalesce(sum(status = 'new'), 0) as new,
+			coalesce(sum(status in ('new', 'planned', 'working')), 0) as open
+		from bugs where app = ?1`,
+	)
+		.bind(app)
+		.first<{ total: number; new: number; open: number }>()
 	return json({
 		app,
 		now,
+		repo: repoOf(env, app),
+		bugs: bugs ?? { total: 0, new: 0, open: 0 },
 		ideas: approved,
 		waiting: waiting!.results.map((row) => ({
 			id: row.id,
@@ -444,7 +455,7 @@ async function bugView(env: Bindings, row: BugRow): Promise<AdminBug> {
 	const { results: related } = await env.DB.prepare(
 		`select id, title, status, created_at from bugs
 		where app = ?1 and id != ?2 and (reporter = ?3 or (?4 is not null and pool = ?4))
-		order by created_at desc limit 10`,
+		order by created_at desc, rowid desc limit 10`,
 	)
 		.bind(row.app, row.id, row.reporter, row.pool)
 		.all<{ id: string; title: string; status: BugRow["status"]; created_at: number }>()
@@ -483,6 +494,7 @@ async function bugList(env: Bindings, app: string) {
 	return json({
 		app,
 		now: Date.now(),
+		repo: repoOf(env, app),
 		bugs: results.map((row) => adminBugSummary(row, row.screenshots)).sort(adminBugOrder),
 	})
 }
@@ -515,7 +527,8 @@ async function bugScreenshot(env: Bindings, app: string, id: string, n: string) 
 }
 
 /** POST /admin/api/:app/bugs/:id: change any of status, note, shippedIn, title. a status that
- * accepts it opens a github issue, one that closes it closes the issue */
+ * accepts it opens a github issue, one that closes it closes the issue. a move or a new note emails
+ * the sender, if they left an address, unless the body says notify: false */
 async function bugUpdate(request: Request, env: Bindings, app: string, id: string) {
 	const body = await bodyObject(request)
 	if (!body) return refuse(400, "bad_body", "expected a json object")
@@ -566,7 +579,12 @@ async function bugUpdate(request: Request, env: Bindings, app: string, id: strin
 		const files = await screenshotsOf(env, id)
 		github = await followStatus(env, { kind: "bug", row: changed, screenshots: files.length }, row.status)
 	}
-	return withGithub({ bug: await bugView(env, (await findBug(env, app, id))!) }, github)
+	// the sender hears about a move (back to new isn't one) and about a new note, unless notify: false
+	const moved = changed.status !== row.status && changed.status !== "new"
+	const noted = changed.note !== null && changed.note !== row.note
+	const mail = body.notify !== false && (moved || noted) ? await sendUpdate(env, changed, moved) : {}
+	const data = { bug: await bugView(env, (await findBug(env, app, id))!), ...(mail.sent || mail.error ? { email: mail } : {}) }
+	return withGithub(data, github)
 }
 
 /** DELETE /admin/api/:app/bugs/:id: the report and its screenshots, gone for good. an issue stays */

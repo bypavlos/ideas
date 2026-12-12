@@ -15,6 +15,7 @@ const CLOSING: Record<string, "completed" | "not_planned"> = {
 	fixed: "completed",
 	declined: "not_planned",
 	rejected: "not_planned",
+	notbug: "not_planned",
 }
 
 export function isAccepted(status: string) {
@@ -161,7 +162,7 @@ async function setState(env: Bindings, issue: string, open: boolean, reason?: "c
 }
 
 /** what a status change means for the item's issue. accepted: open one, or reopen it. done, fixed,
- * declined or rejected: close it. anything else leaves it be */
+ * declined, rejected or not a bug: close it. anything else leaves it be */
 export async function followStatus(env: Bindings, item: Item, from: string): Promise<GithubResult> {
 	const to = item.row.status
 	if (to === from) return item.row.issue ? { issue: item.row.issue } : {}

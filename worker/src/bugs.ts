@@ -4,7 +4,8 @@ import { type IssueLink, issueLink } from "./github"
 import { length } from "./http"
 import { voterCode } from "./ideas"
 
-export const BUG_STATUSES = ["new", "planned", "working", "fixed", "rejected"] as const
+/** notbug and rejected both close a report: "not a bug" and "closed" in the apps */
+export const BUG_STATUSES = ["new", "planned", "working", "fixed", "notbug", "rejected"] as const
 export type BugStatus = (typeof BUG_STATUSES)[number]
 export type BugHistoryEntry = { status: BugStatus; at: number }
 
@@ -28,6 +29,10 @@ export const REPORTS_PER_DAY = 5
 export const TITLE_MAX = 80
 
 export const poolPattern = /^[0-9a-f]{64}$/
+/** a device's code in its pool, which the pool's devices turn back into its name. never the name */
+export const deviceRefPattern = /^[0-9a-f]{16}$/
+/** the device data keys that are never kept: a device's name stays in its pool */
+const DEVICE_KEYS_DROPPED = new Set(["name", "deviceName"])
 
 export type BugRow = {
 	id: string
@@ -49,6 +54,13 @@ export type BugRow = {
 	status_at: number
 	history: string
 	issue: string | null
+	/** the stop link's token, while there's an email */
+	email_token: string | null
+}
+
+/** a random token for a report's stop link */
+export function newEmailToken() {
+	return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")
 }
 
 /** a report's text from a request, trimmed and checked, or why not */
@@ -81,13 +93,14 @@ export function titleOf(text: string) {
 	return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`
 }
 
-/** the device data an app sends: short strings under simple keys. anything else is dropped */
+/** the device data an app sends: short strings under simple keys. anything else is dropped, and
+ * so is a device name, and a device code that isn't one */
 export function deviceData(value: unknown): Record<string, string> {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return {}
 	const found: Record<string, string> = {}
 	for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
 		if (Object.keys(found).length >= DEVICE_KEYS_MAX) break
-		if (!/^[A-Za-z0-9_.-]{1,32}$/.test(key)) continue
+		if (!/^[A-Za-z0-9_.-]{1,32}$/.test(key) || DEVICE_KEYS_DROPPED.has(key)) continue
 		const text =
 			typeof raw === "string"
 				? raw.trim()
@@ -95,6 +108,7 @@ export function deviceData(value: unknown): Record<string, string> {
 					? String(raw)
 					: null
 		if (text === null || text === "" || length(text) > DEVICE_VALUE_MAX) continue
+		if (key === "ref" && !deviceRefPattern.test(text)) continue
 		found[key] = text
 	}
 	return found
@@ -130,8 +144,8 @@ export type AppBug = {
 	status: BugStatus
 	note?: string
 	shippedIn?: string
-	/** the device it was sent from, by the name the app gave it */
-	deviceName?: string
+	/** the device it was sent from, as its code in the pool: the app knows its name */
+	deviceRef?: string
 	screenshots: number
 	createdAt: number
 	statusAt: number
@@ -150,7 +164,7 @@ export function appBug(row: BugRow, screenshots: number, voter: string): AppBug 
 		status: row.status,
 		...(row.note ? { note: row.note } : {}),
 		...(row.shipped_in ? { shippedIn: row.shipped_in } : {}),
-		...(device.name ? { deviceName: device.name } : {}),
+		...(device.ref && deviceRefPattern.test(device.ref) ? { deviceRef: device.ref } : {}),
 		screenshots,
 		createdAt: row.created_at,
 		statusAt: row.status_at,
@@ -218,7 +232,7 @@ export type AdminBug = AdminBugSummary & {
 }
 
 // new ones first, oldest first, so the queue reads in order. then the rest by when it last moved
-const GROUP: Record<BugStatus, number> = { new: 0, working: 1, planned: 2, fixed: 3, rejected: 4 }
+const GROUP: Record<BugStatus, number> = { new: 0, working: 1, planned: 2, fixed: 3, notbug: 4, rejected: 4 }
 
 export function adminBugOrder(a: AdminBugSummary, b: AdminBugSummary) {
 	const group = GROUP[a.status] - GROUP[b.status]
