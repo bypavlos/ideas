@@ -6,6 +6,7 @@ import { admin } from "./admin"
 import { api } from "./api"
 import { syncIssues } from "./github"
 import { appsOf, type Bindings, notFound, wrongMethod } from "./http"
+import { stop } from "./mail"
 import { indexPage, publicPage } from "./pages"
 import { prune } from "./prune"
 
@@ -20,7 +21,8 @@ export default {
 		}
 	},
 
-	// daily: forget check-ins older than 90 days, and catch up on github issues for what's accepted
+	// daily: forget check-ins older than 90 days and the emails on reports closed that long ago, and
+	// catch up on github issues for what's accepted
 	async scheduled(controller, env) {
 		await prune(env, controller.scheduledTime)
 		const { opened, failed } = await syncIssues(env)
@@ -39,6 +41,7 @@ async function route(request: Request, env: Bindings) {
 		return api(request, env, app, path.slice(2))
 	}
 	if (path[0] === "admin") return admin(request, env, path.slice(1))
+	if (path[0] === "stop" && path.length === 3) return stop(request, env, path[1]!, path[2]!)
 
 	if (path.length > 1) return notFound()
 	if (request.method !== "GET") return wrongMethod()

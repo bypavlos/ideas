@@ -14,6 +14,8 @@ export type Bindings = {
 	GITHUB_REPOS?: string
 	/** a secret: a token that may write issues in those repos. without it nothing goes to github */
 	GITHUB_TOKEN?: string
+	/** cloudflare's email sending, for the emails about bug reports (./mail.ts) */
+	EMAIL?: SendEmail
 }
 
 /** where the admin page is, for the links in github issues */

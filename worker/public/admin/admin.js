@@ -1,5 +1,5 @@
-// the admin page: reads /admin/api and changes ideas through it. plain dom, no framework, no build.
-// everything people wrote goes in as text nodes, never as html
+// the admin page: reads /admin/api and changes ideas and bug reports through it. plain dom, no
+// framework, no build. everything people wrote goes in as text nodes, never as html
 
 "use strict"
 
@@ -16,12 +16,35 @@ const SORTS = {
 	status: ["STATUS", (a, b) => ORDER[a.status] - ORDER[b.status] || b.votes - a.votes],
 	added: ["ADDED", (a, b) => b.createdAt - a.createdAt],
 }
+const BUG_STATUSES = ["new", "planned", "working", "fixed", "notbug", "rejected"]
+const BUG_LABEL = { new: "NEW", planned: "PLANNED", working: "WORKING ON", fixed: "FIXED", notbug: "NOT A BUG", rejected: "CLOSED" }
+/** a report's statuses as its history reads, the words the apps use */
+const BUG_STEP = { new: "RECEIVED", planned: "PLANNED", working: "WORKING ON", fixed: "FIXED", notbug: "NOT A BUG", rejected: "CLOSED" }
+const OPEN_BUG = ["new", "planned", "working"]
+const BUG_SHOWS = {
+	all: ["ALL", () => true],
+	open: ["OPEN", (bug) => OPEN_BUG.includes(bug.status)],
+	closed: ["CLOSED", (bug) => !OPEN_BUG.includes(bug.status)],
+}
+/** the known device data, in the order the grid shows it. anything else follows as it came */
+const DEVICE_KEYS = ["version", "build", "model", "os", "language", "region", "poolSize", "lastSync", "ref"]
 const DAY = 86_400_000
 const VOTERS_SHOWN = 20
 const ID = /^[a-z2-7]{10}$/
 
 const state = {
 	app: APPS[0],
+	/** "ideas" or "bugs" */
+	tab: "ideas",
+	bugLists: {},
+	bug: null,
+	bugDetail: null,
+	bugDraft: {},
+	bugShow: "all",
+	/** email the sender when a save moves the report or changes the note */
+	notify: true,
+	/** what a change did besides the change (an email, what went wrong with github): { id, text } */
+	notice: null,
 	overviews: {},
 	idea: null,
 	detail: null,
@@ -105,6 +128,20 @@ function date(ms) {
 	return upper(new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }))
 }
 
+function dateTime(ms) {
+	const time = new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })
+	return `${date(ms)} ${time} UTC`
+}
+
+/** a stretch of time, short: 4M, 3H, 2D */
+function span(ms) {
+	if (ms < 3_600_000) return `${Math.max(1, Math.floor(ms / 60_000))}M`
+	if (ms < DAY) return `${Math.floor(ms / 3_600_000)}H`
+	return `${Math.floor(ms / DAY)}D`
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "S"}`
+
 const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 const activeClass = (part, whole) => (whole === 0 ? "" : pct(part, whole) >= 60 ? "good" : pct(part, whole) < 30 ? "warn" : "")
 
@@ -167,9 +204,42 @@ async function loadIdea() {
 	}
 }
 
+async function loadBugs(app = state.app) {
+	state.bugLists[app] = await api("GET", `${app}/bugs`)
+}
+
+/** the report in the hash, or the first in the list (new ones first, oldest first) */
+async function loadBug() {
+	if (!state.bug) {
+		const first = ((state.bugLists[state.app] || {}).bugs || [])[0]
+		if (!first) {
+			state.bugDetail = null
+			return
+		}
+		state.bug = first.id
+		history.replaceState(null, "", `#${state.app}/bugs/${first.id}`)
+	}
+	try {
+		state.bugDetail = (await api("GET", `${state.app}/bugs/${state.bug}`)).bug
+	} catch (error) {
+		state.bugDetail = null
+		if (error.status !== 404) throw error
+		// deleted: show the first one instead
+		state.bug = null
+		await loadBug()
+	}
+}
+
+/** everything the tab shows, again */
+async function refresh() {
+	await loadApp()
+	await loadTab()
+}
+
 /** runs a change, shows what went wrong if anything, and draws the page again */
 async function act(work) {
 	state.error = null
+	state.notice = null
 	try {
 		await work()
 	} catch (error) {
@@ -178,18 +248,40 @@ async function act(work) {
 	render()
 }
 
+/** #kept, #kept/<idea>, #kept/bugs, #kept/bugs/<report> */
 function readHash() {
-	const [app, id] = decodeURIComponent(location.hash.slice(1)).split("/")
+	const [app, first, second] = decodeURIComponent(location.hash.slice(1)).split("/")
 	const nextApp = APPS.includes(app) ? app : APPS[0]
-	const nextIdea = id && ID.test(id) ? id : null
-	if (nextApp !== state.app || nextIdea !== state.idea) {
+	const nextTab = first === "bugs" ? "bugs" : "ideas"
+	const nextIdea = nextTab === "ideas" && first && ID.test(first) ? first : null
+	const nextBug = nextTab === "bugs" && second && ID.test(second) ? second : null
+	if (nextApp !== state.app || nextTab !== state.tab || nextIdea !== state.idea || nextBug !== state.bug) {
 		state.allVoters = false
 		state.saved = false
 		state.draft = {}
+		state.bugDraft = {}
+		state.notify = true
 	}
 	state.app = nextApp
+	state.tab = nextTab
 	state.idea = nextIdea
+	state.bug = nextBug
 	state.merging = null
+}
+
+/** what a change did besides the change, from its answer */
+function outcome(data) {
+	const parts = []
+	if (data && data.email && data.email.sent) parts.push("EMAILED THE SENDER")
+	if (data && data.email && data.email.error) parts.push(`EMAIL ${data.email.error}`)
+	if (data && data.github && data.github.error) parts.push(`GITHUB: ${data.github.error}`)
+	return parts.length > 0 ? parts.join(" · ") : null
+}
+
+/** keeps what a change on an idea or a report did, to show next to it */
+function tell(id, data) {
+	const text = outcome(data)
+	state.notice = text ? { id, text } : null
 }
 
 // ---------- changes ----------
@@ -218,7 +310,8 @@ const merge = (id, into) =>
 
 const setStatus = (id, status) =>
 	act(async () => {
-		await api("POST", `${state.app}/ideas/${id}`, { status })
+		const data = await api("POST", `${state.app}/ideas/${id}`, { status })
+		tell(id, data)
 		await loadApp()
 		if (id === state.idea) await loadIdea()
 	})
@@ -227,7 +320,7 @@ const save = (id) =>
 	act(async () => {
 		const idea = state.detail.idea
 		const draft = state.draft
-		await api("POST", `${state.app}/ideas/${id}`, {
+		const data = await api("POST", `${state.app}/ideas/${id}`, {
 			title: draft.title ?? idea.title,
 			body: draft.body ?? idea.body,
 			status: draft.status ?? idea.status,
@@ -236,9 +329,68 @@ const save = (id) =>
 		})
 		state.draft = {}
 		state.saved = true
+		tell(id, data)
 		await loadApp()
 		await loadIdea()
 	})
+
+/** POST .../issue on an idea or a report: {} opens one, { url } links one, { url: null } forgets it */
+const issueAction = (path, body) =>
+	act(async () => {
+		const data = await api("POST", `${path}/issue`, body)
+		tell(path.split("/").at(-1), data)
+		await refresh()
+	})
+
+const bugSetStatus = (id, status) =>
+	act(async () => {
+		const data = await api("POST", `${state.app}/bugs/${id}`, { status })
+		tell(id, data)
+		await loadApp()
+		await loadBugs()
+		if (id === state.bug) await loadBug()
+	})
+
+const bugSave = (id) =>
+	act(async () => {
+		const bug = state.bugDetail
+		const draft = state.bugDraft
+		const data = await api("POST", `${state.app}/bugs/${id}`, {
+			title: draft.title ?? bug.title,
+			status: draft.status ?? bug.status,
+			shippedIn: draft.shippedIn ?? bug.shippedIn,
+			note: draft.note ?? bug.note,
+			notify: state.notify,
+		})
+		state.bugDraft = {}
+		state.saved = true
+		tell(id, data)
+		await loadApp()
+		await loadBugs()
+		await loadBug()
+	})
+
+const bugRemove = (bug) => {
+	if (!confirm(`Delete “${bug.title}” for good? Its screenshots and log go with it. A GitHub issue stays.`)) return
+	act(async () => {
+		await api("DELETE", `${state.app}/bugs/${bug.id}`)
+		await loadApp()
+		await loadBugs()
+		state.bug = null
+		state.bugDetail = null
+		history.replaceState(null, "", `#${state.app}/bugs`)
+		await loadBug()
+	})
+}
+
+function downloadLog(bug) {
+	const url = URL.createObjectURL(new Blob([bug.logs], { type: "text/plain" }))
+	const link = h("a", { href: url, download: `${state.app}-report-${bug.id}.log` })
+	document.body.append(link)
+	link.click()
+	link.remove()
+	setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 const add = () =>
 	act(async () => {
@@ -250,11 +402,107 @@ const add = () =>
 
 // ---------- drawing ----------
 
-function statusSelect(value, onchange, extra = {}) {
+function statusSelect(value, onchange, extra = {}, statuses = STATUSES, labels = LABEL) {
 	return h(
 		"select",
 		{ class: `sel ${value}`, onchange: (event) => onchange(event.target.value), ...extra },
-		STATUSES.map((status) => h("option", { value: status, selected: status === value }, `${LABEL[status]}`)),
+		statuses.map((status) => h("option", { value: status, selected: status === value }, `${labels[status]}`)),
+	)
+}
+
+const bugSelect = (value, onchange, extra = {}) => statusSelect(value, onchange, extra, BUG_STATUSES, BUG_LABEL)
+
+const GITHUB_MARK =
+	"M8 0a8 8 0 0 0-2.5 15.6c.4 0 .5-.2.5-.4v-1.5c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.3 1.9.9 2.4.7 0-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8a7.5 7.5 0 0 1 4 0c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.1 0 3.1-1.9 3.8-3.6 4 .3.3.6.8.6 1.5v2.2c0 .2.1.5.6.4A8 8 0 0 0 8 0Z"
+
+/** a github issue as a chip that opens it. only admins ever see these */
+function issueChip(issue, short = false) {
+	return h(
+		"a",
+		{
+			class: "ghl",
+			href: issue.url,
+			target: "_blank",
+			rel: "noopener",
+			title: `${issue.repo}#${issue.number} on github`,
+			onclick: (event) => event.stopPropagation(),
+		},
+		svg("svg", { width: 12, height: 12, viewBox: "0 0 16 16", "aria-hidden": "true" }, svg("path", { d: GITHUB_MARK })),
+		short ? `#${issue.number}` : `${issue.repo}#${issue.number}`,
+		" ↗",
+	)
+}
+
+/** the github line on an idea or a report: its issue and unlink, or open one, or link one */
+function githubRow(path, issue) {
+	const repo = (state.overviews[state.app] || {}).repo
+	return h(
+		"div",
+		{ class: "fld ghrow" },
+		h("label", {}, "GITHUB"),
+		issue
+			? [
+					issueChip(issue),
+					h(
+						"button",
+						{
+							class: "btn ghost",
+							onclick: () => {
+								if (confirm(`Forget the link to ${issue.repo}#${issue.number}? The issue stays on GitHub.`)) {
+									issueAction(path, { url: null })
+								}
+							},
+						},
+						"UNLINK",
+					),
+				]
+			: h(
+					"span",
+					{ class: "ghnone" },
+					"NO ISSUE YET · ",
+					h(
+						"button",
+						{
+							class: "lnk",
+							disabled: !repo,
+							title: repo ? `opens one in ${repo}` : `no github repo set for ${state.app}`,
+							onclick: () => issueAction(path, {}),
+						},
+						"OPEN ONE",
+					),
+					" · ",
+					h(
+						"button",
+						{
+							class: "lnk",
+							onclick: () => {
+								const url = prompt("The GitHub issue's link, like https://github.com/bypavlos/kept/issues/123")
+								if (url && url.trim()) issueAction(path, { url: url.trim() })
+							},
+						},
+						"LINK AN EXISTING ONE…",
+					),
+				),
+	)
+}
+
+/** IDEAS · 6 | BUGS · 2 NEW, under the top bar */
+function tabs(overview) {
+	const bugs = overview ? overview.bugs : null
+	return h(
+		"div",
+		{ class: "atabs" },
+		h(
+			"a",
+			{ href: `#${state.app}`, class: `atab${state.tab === "ideas" ? " on" : ""}` },
+			`IDEAS · ${overview ? overview.ideas.length : "?"}`,
+			overview && overview.waiting.length > 0 ? h("em", {}, ` +${overview.waiting.length}`) : null,
+		),
+		h(
+			"a",
+			{ href: `#${state.app}/bugs`, class: `atab${state.tab === "bugs" ? " on" : ""}` },
+			!bugs ? "BUGS · ?" : bugs.new > 0 ? ["BUGS · ", h("em", {}, `${bugs.new} NEW`)] : `BUGS · ${bugs.total}`,
+		),
 	)
 }
 
@@ -290,10 +538,15 @@ function topBar() {
 			{ class: "apps" },
 			APPS.map((app) => {
 				const overview = state.overviews[app]
-				const waiting = overview ? overview.waiting.length : 0
+				const waiting = overview ? overview.waiting.length + overview.bugs.new : 0
 				return h(
 					"a",
-					{ href: `#${app}`, class: app === state.app ? "on" : "", style: `--app:var(--${app},var(--accent))` },
+					{
+						href: state.tab === "bugs" ? `#${app}/bugs` : `#${app}`,
+						class: app === state.app ? "on" : "",
+						style: `--app:var(--${app},var(--accent))`,
+						title: overview ? `${overview.waiting.length} ideas waiting, ${overview.bugs.new} new reports` : "",
+					},
 					`${upper(app)} · ${overview ? overview.ideas.length : "?"}`,
 					waiting > 0 ? h("em", {}, ` +${waiting}`) : null,
 				)
@@ -566,6 +819,7 @@ function ideaPanel(now) {
 						oninput: field("shippedIn"),
 					}),
 				),
+				githubRow(`${state.app}/ideas/${idea.id}`, idea.issue),
 			),
 			h("label", { class: "lbl", htmlFor: "f-note" }, "NOTE FOR EVERYONE"),
 			h("textarea", {
@@ -608,6 +862,7 @@ function ideaPanel(now) {
 				state.saved ? "SAVED · THE APPS AND THE PUBLIC PAGE HAVE IT NOW" : null,
 				h("button", { class: "btn", onclick: () => save(idea.id) }, "SAVE"),
 			),
+			noticeFor(idea.id),
 		),
 	]
 }
@@ -682,42 +937,392 @@ function votersPanel(now) {
 	]
 }
 
+/** where a report came from, as one line: FROM 7C2E · POOL 91AF · IPAD AIR · IPADOS 26.1 · KEPT 1.16 · GR */
+function bugFrom(bug) {
+	return [
+		`FROM ${bug.reporter}`,
+		bug.pool && `POOL ${bug.pool}`,
+		bug.model,
+		bug.os,
+		bug.version && `${appName(state.app)} ${bug.version}`,
+		bug.country,
+	]
+		.filter(Boolean)
+		.map(upper)
+		.join(" · ")
+}
+
+/** how many reports each device pool sent (or each install, out of a pool) */
+function poolCounts(bugs) {
+	const counts = new Map()
+	const key = (bug) => (bug.pool ? `p:${bug.pool}` : `r:${bug.reporter}`)
+	for (const bug of bugs) counts.set(key(bug), (counts.get(key(bug)) || 0) + 1)
+	return (bug) => counts.get(key(bug)) || 1
+}
+
+function bugTags(bug, fromPool) {
+	return h(
+		"div",
+		{ class: "tags" },
+		bug.hasSteps ? h("em", { class: "tg" }, "STEPS") : null,
+		bug.screenshots > 0 ? h("em", { class: "tg" }, plural(bug.screenshots, "SCREENSHOT")) : null,
+		bug.hasLogs ? h("em", { class: "tg" }, "LOG") : null,
+		bug.hasEmail ? h("em", { class: "tg" }, "EMAIL") : null,
+		fromPool > 1 ? h("em", { class: "tg pool" }, `${fromPool} REPORTS FROM ${bug.pool ? "THIS POOL" : "THIS INSTALL"}`) : null,
+	)
+}
+
+function newReportsPanel(list) {
+	const fresh = list.bugs.filter((bug) => bug.status === "new")
+	const fromPool = poolCounts(list.bugs)
+	return [
+		section("01", "NEW REPORTS", h("span", {}, fresh.length === 0 ? "NONE" : `${fresh.length} NEW · OLDEST FIRST`)),
+		h(
+			"div",
+			{ class: "panel" },
+			fresh.length === 0
+				? h("div", { class: "empty" }, "NOTHING NEW. REPORTS FROM THE APPS SHOW HERE FIRST.")
+				: fresh.map((bug) =>
+						h(
+							"div",
+							{ class: `pend${bug.id === state.bug ? " cur" : ""}` },
+							h(
+								"div",
+								{ class: "what" },
+								h("button", { class: "ttl", onclick: () => openBug(bug.id) }, bug.title),
+								h("div", { class: "sm" }, `${bugFrom(bug)} · ${ago(bug.createdAt, list.now)}`),
+								bugTags(bug, fromPool(bug)),
+							),
+							h(
+								"div",
+								{ class: "acts four" },
+								h("button", { class: "btn", onclick: () => bugSetStatus(bug.id, "planned") }, "PLAN"),
+								h("button", { class: "btn ghost", onclick: () => bugSetStatus(bug.id, "working") }, "WORKING ON IT"),
+								h("button", { class: "btn ghost", onclick: () => bugSetStatus(bug.id, "notbug") }, "NOT A BUG"),
+								h("button", { class: "btn ghost", onclick: () => bugSetStatus(bug.id, "rejected") }, "CLOSE"),
+							),
+						),
+					),
+		),
+	]
+}
+
+function bugsTable(list) {
+	const [, shows] = BUG_SHOWS[state.bugShow]
+	const bugs = list.bugs.filter(shows)
+	const repo = list.repo
+	return [
+		section(
+			"02",
+			"ALL REPORTS",
+			h(
+				"select",
+				{
+					title: "show",
+					onchange: (event) => {
+						state.bugShow = event.target.value
+						render()
+					},
+				},
+				Object.entries(BUG_SHOWS).map(([key, [label]]) =>
+					h("option", { value: key, selected: key === state.bugShow }, `SHOW: ${label}`),
+				),
+			),
+			"list",
+		),
+		h(
+			"div",
+			{ class: "panel bt" },
+			h(
+				"div",
+				{ class: "tr th" },
+				h("span", { class: "c1" }, "REPORT"),
+				h("span", { class: "b2" }, "STATUS"),
+				h("span", { class: "b3" }, "DEVICE · VERSION"),
+				h("span", { class: "b4" }, "SENT"),
+				h("span", { class: "b5" }, "GITHUB"),
+			),
+			bugs.length === 0
+				? h("div", { class: "empty" }, list.bugs.length === 0 ? "NO REPORTS YET." : "NONE HERE. TRY SHOW: ALL.")
+				: bugs.map((bug) =>
+						h(
+							"div",
+							{
+								class: `tr${bug.id === state.bug ? " cur" : ""}${OPEN_BUG.includes(bug.status) ? "" : " closed"}`,
+								onclick: () => openBug(bug.id),
+							},
+							h("span", { class: "c1" }, h("span", { title: bug.title }, bug.title)),
+							h(
+								"span",
+								{ class: "b2" },
+								bugSelect(bug.status, (status) => bugSetStatus(bug.id, status), {
+									onclick: (event) => event.stopPropagation(),
+								}),
+							),
+							h("span", { class: "b3" }, [bug.model, bug.version].filter(Boolean).map(upper).join(" · ") || "—"),
+							h("span", { class: "b4" }, ago(bug.createdAt, list.now)),
+							h("span", { class: "b5" }, bug.issue ? issueChip(bug.issue, true) : h("span", { class: "none" }, "—")),
+						),
+					),
+		),
+		h(
+			"div",
+			{ class: "legend" },
+			repo
+				? `PLANNED OR WORKING ON OPENS A GITHUB ISSUE IN ${upper(repo)} AND LINKS IT HERE. FIXED CLOSES IT, NOT A BUG OR CLOSED CLOSES IT AS NOT PLANNED. PEOPLE IN THE APP NEVER SEE THE LINK.`
+				: `NO GITHUB REPO IS SET FOR ${upper(state.app)} (GITHUB_REPOS IN WRANGLER.JSONC), SO NO ISSUES ARE OPENED.`,
+			" A MOVE OR A NEW NOTE EMAILS THE SENDER, IF THEY LEFT AN ADDRESS.",
+		),
+	]
+}
+
+/** the device data a report came with, the known keys first, in words */
+function deviceGrid(bug, now) {
+	const device = bug.device
+	const rows = []
+	const add = (key, value) => value && rows.push(h("div", {}, h("span", {}, key), h("b", {}, value)))
+	add(upper(appName(state.app)), device.version && (device.build ? `${device.version} (${device.build})` : device.version))
+	add("MODEL", device.model && upper(device.model))
+	add("OS", device.os && upper(device.os))
+	add("LANGUAGE", [device.language, device.region].filter(Boolean).map(upper).join(" · "))
+	add("POOL", device.poolSize && (device.poolSize === "1" ? "1 DEVICE" : `${device.poolSize} DEVICES`))
+	const synced = device.lastSync && Date.parse(device.lastSync)
+	add("LAST SYNC", device.lastSync && (Number.isNaN(synced) ? upper(device.lastSync) : ago(synced, now)))
+	add("FROM", [bug.reporter, bug.pool && `POOL ${bug.pool}`].filter(Boolean).map(upper).join(" · "))
+	add("COUNTRY", bug.country)
+	add("SENT", dateTime(bug.createdAt))
+	for (const [key, value] of Object.entries(device)) {
+		if (!DEVICE_KEYS.includes(key)) add(upper(key), String(value))
+	}
+	return h("div", { class: "kv" }, rows)
+}
+
+function bugPanel(now) {
+	const bug = state.bugDetail
+	if (!bug) {
+		return [section("03", "A REPORT"), h("div", { class: "panel empty" }, "PICK A REPORT TO SEE IT.")]
+	}
+	const draft = state.bugDraft
+	const value = (key) => (draft[key] !== undefined ? draft[key] : bug[key] ?? "")
+	const field = (key) => (event) => {
+		draft[key] = event.target.value
+		state.saved = false
+	}
+	const lines = bug.logs ? bug.logs.split("\n") : []
+	const history = bug.history.map((step) => `${BUG_STEP[step.status]} ${date(step.at)}`).join(" → ")
+	const base = `/admin/api/${state.app}/bugs/${bug.id}/screenshots`
+	// the title is the text's first line, unless it was changed: no need to read it twice
+	const body = bug.body.startsWith(`${bug.title}\n`) ? bug.body.slice(bug.title.length + 1).trim() : bug.body
+	return [
+		section(
+			"03",
+			bug.title,
+			h("button", { class: "up", onclick: () => document.getElementById("list").scrollIntoView({ behavior: "smooth" }) }, "↑ ALL REPORTS"),
+			"bug",
+		),
+		h(
+			"div",
+			{ class: "panel pad" },
+			h(
+				"div",
+				{ class: "form" },
+				h(
+					"div",
+					{ class: "fld" },
+					h("label", { htmlFor: "b-status" }, "STATUS"),
+					bugSelect(value("status"), (status) => {
+						draft.status = status
+						state.saved = false
+						render()
+					}, { id: "b-status" }),
+				),
+				h(
+					"div",
+					{ class: "fld" },
+					h("label", { htmlFor: "b-shipped" }, "FIXED IN"),
+					h("input", {
+						id: "b-shipped",
+						class: "inp",
+						placeholder: "E.G. 1.17",
+						maxLength: 16,
+						value: value("shippedIn"),
+						oninput: field("shippedIn"),
+					}),
+				),
+				githubRow(`${state.app}/bugs/${bug.id}`, bug.issue),
+			),
+			h("label", { class: "lbl", htmlFor: "b-note" }, "NOTE FOR THE DEVICE POOL THAT SENT IT"),
+			h("textarea", {
+				id: "b-note",
+				class: "inp",
+				rows: 2,
+				maxLength: 600,
+				placeholder: bug.hasEmail ? "SHOWN WITH THE REPORT IN THE APP, AND IN THE EMAIL" : "SHOWN WITH THE REPORT IN THE APP",
+				value: value("note"),
+				oninput: field("note"),
+			}),
+			h("label", { class: "lbl", htmlFor: "b-title" }, "TITLE"),
+			h("input", {
+				id: "b-title",
+				class: "inp wide",
+				maxLength: 80,
+				value: value("title"),
+				oninput: field("title"),
+			}),
+			h(
+				"div",
+				{ class: "cols2" },
+				h(
+					"div",
+					{},
+					h("div", { class: "lbl" }, "WHAT WENT WRONG"),
+					h("div", { class: "text" }, body || bug.body || "—"),
+					h("div", { class: "lbl" }, "STEPS"),
+					h("div", { class: `text${bug.steps ? "" : " none"}` }, bug.steps || "NONE GIVEN"),
+					bug.email
+						? [
+								h("div", { class: "lbl" }, "EMAIL · PRIVATE"),
+								h(
+									"div",
+									{ class: "text" },
+									h("a", { class: "mail", href: `mailto:${bug.email}` }, bug.email),
+									h(
+										"a",
+										{ class: "dim", href: `mailto:${bug.email}?subject=${encodeURIComponent(`Your ${appName(state.app)} bug report: ${bug.title}`)}` },
+										" · REPLY ↗",
+									),
+								),
+							]
+						: null,
+				),
+				h(
+					"div",
+					{},
+					h("div", { class: "lbl" }, bug.files.length > 0 ? `SCREENSHOTS · ${bug.files.length}` : "SCREENSHOTS"),
+					bug.files.length > 0
+						? h(
+								"div",
+								{ class: "thumbs" },
+								bug.files.map((file) =>
+									h(
+										"a",
+										{ href: `${base}/${file.n}`, target: "_blank", rel: "noopener", title: `screenshot ${file.n}, ${Math.round(file.size / 1024)} KB` },
+										h("img", { src: `${base}/${file.n}`, alt: `screenshot ${file.n}`, loading: "lazy" }),
+									),
+								),
+							)
+						: h("div", { class: "text none" }, "NONE SENT"),
+				),
+			),
+			h("div", { class: "lbl" }, "DEVICE"),
+			deviceGrid(bug, now),
+			h(
+				"div",
+				{ class: "lbl" },
+				bug.logs ? `LOG · ${plural(lines.length, "LINE")}` : "LOG",
+				bug.logs ? h("button", { class: "lnk", onclick: () => downloadLog(bug) }, "DOWNLOAD ↓") : null,
+			),
+			bug.logs ? h("pre", { class: "log" }, bug.logs) : h("div", { class: "text none" }, "NONE SENT"),
+			bug.related.length > 0
+				? [
+						h("div", { class: "lbl" }, bug.pool ? "MORE FROM THIS DEVICE POOL" : "MORE FROM THIS INSTALL"),
+						bug.related.map((other) =>
+							h(
+								"button",
+								{ class: "rel", onclick: () => openBug(other.id) },
+								h("span", { class: "mt" }, other.title),
+								h("span", { class: `st ${other.status}` }, BUG_LABEL[other.status]),
+								h("span", { class: "dim" }, date(other.createdAt)),
+							),
+						),
+					]
+				: null,
+			h("div", { class: "meta" }, history, bug.shippedIn ? ` · FIXED IN ${upper(bug.shippedIn)}` : null),
+			bug.hasEmail
+				? h(
+						"label",
+						{ class: "check" },
+						h("input", {
+							type: "checkbox",
+							checked: state.notify,
+							onchange: (event) => (state.notify = event.target.checked),
+						}),
+						"EMAIL THE SENDER WHEN THE STATUS OR THE NOTE CHANGES",
+					)
+				: null,
+			h(
+				"div",
+				{ class: "saved" },
+				state.saved ? "SAVED · THE DEVICE POOL THAT SENT IT SEES IT NOW" : null,
+				h("button", { class: "btn ghost", onclick: () => bugRemove(bug) }, "DELETE REPORT"),
+				h("button", { class: "btn", onclick: () => bugSave(bug.id) }, "SAVE"),
+			),
+			noticeFor(bug.id),
+		),
+	]
+}
+
+function noticeFor(id) {
+	return state.notice && state.notice.id === id ? h("div", { class: "notice" }, state.notice.text) : null
+}
+
 function render() {
 	const overview = state.overviews[state.app]
 	const scroll = window.scrollY
 	const now = overview ? overview.now : Date.now()
+	const list = state.bugLists[state.app]
+	const ready = state.tab === "bugs" ? overview && list : overview
 	const parts = [
 		topBar(),
+		APPS.length > 0 ? tabs(overview) : null,
 		state.error ? h("div", { class: "oops" }, `COULDN'T DO THAT: ${state.error}`) : null,
+		state.notice && state.notice.id !== (state.tab === "bugs" ? state.bug : state.idea)
+			? h("div", { class: "notice top" }, state.notice.text)
+			: null,
 		APPS.length === 0
 			? h("div", { class: "empty" }, "NO APPS. SET APPS IN WRANGLER.JSONC.")
-			: overview
-				? h(
-						"div",
-						{ class: "agrid" },
-						h("div", {}, waitingPanel(overview), ideasTable(overview)),
-						h("div", {}, ideaPanel(now), votersPanel(now)),
-					)
+			: ready
+				? state.tab === "bugs"
+					? h(
+							"div",
+							{ class: "agrid" },
+							h("div", {}, newReportsPanel(list), bugsTable(list)),
+							h("div", {}, bugPanel(now)),
+						)
+					: h(
+							"div",
+							{ class: "agrid" },
+							h("div", {}, waitingPanel(overview), ideasTable(overview)),
+							h("div", {}, ideaPanel(now), votersPanel(now)),
+						)
 				: state.error
 					? null
-						: h("div", { class: "empty" }, "LOADING…"),
+					: h("div", { class: "empty" }, "LOADING…"),
 	]
 	root.replaceChildren(...parts.filter(Boolean))
 	window.scrollTo(0, scroll)
+}
+
+/** what the tab in the hash needs, for an app whose overview is in */
+async function loadTab() {
+	if (state.tab === "bugs") {
+		await loadBugs()
+		await loadBug()
+	} else await loadIdea()
 }
 
 async function start() {
 	readHash()
 	await act(async () => {
 		await loadAll()
-		await loadIdea()
+		await loadTab()
 	})
 }
 
 function jumpToIdea() {
 	state.jump = false
-	const idea = document.getElementById("idea")
-	if (idea) idea.scrollIntoView({ behavior: "smooth" })
+	const target = document.getElementById(state.tab === "bugs" ? "bug" : "idea")
+	if (target) target.scrollIntoView({ behavior: "smooth" })
 }
 
 /** a tap on a row: shows the idea, and on one column scrolls down to it */
@@ -731,11 +1336,22 @@ function openIdea(id) {
 	location.hash = hash
 }
 
+/** the same for a report */
+function openBug(id) {
+	state.jump = oneColumn()
+	const hash = `#${state.app}/bugs/${id}`
+	if (location.hash === hash) {
+		if (state.jump) jumpToIdea()
+		return
+	}
+	location.hash = hash
+}
+
 window.addEventListener("hashchange", () => {
 	readHash()
 	act(async () => {
 		if (!state.overviews[state.app]) await loadApp()
-		await loadIdea()
+		await loadTab()
 	}).then(() => {
 		if (state.jump) jumpToIdea()
 	})

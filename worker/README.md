@@ -12,6 +12,7 @@ testing and deploying it is in the [root README](../README.md).
   has Iosevka.
 - `src/bugs.ts`: bug reports as stored and as the apps and the admin page see them.
 - `src/github.ts`: the GitHub issues for accepted ideas and reports.
+- `src/mail.ts`: the emails to people who left an address on a report, and the stop page.
 - `src/ideas.ts`, `src/http.ts`, `src/prune.ts`: shared pieces.
 
 No IP address is stored anywhere. The country comes only from `request.cf.country`.
@@ -117,25 +118,30 @@ server can't get back to the key and nobody outside the pool can guess the tag. 
 device isn't in a pool. A malformed one is ignored, as if left out. Only the two bug calls read it.
 
 ```json
-{ "id", "title", "body", "steps", "status", "note"?, "shippedIn"?, "deviceName"?, "screenshots",
+{ "id", "title", "body", "steps", "status", "note"?, "shippedIn"?, "deviceRef"?, "screenshots",
   "createdAt", "statusAt", "history": [{ "status", "at" }], "mine" }
 ```
 
-- `status`: `new` | `planned` | `working` | `fixed` | `rejected`.
+- `status`: `new` | `planned` | `working` | `fixed` | `notbug` | `rejected`. `notbug` ("Not a bug")
+  and `rejected` ("Closed") both close a report.
 - `title` is the body's first line, cut at a word to 80 characters, until the owner renames it.
-- `deviceName` is `device.name` from the report, when it had one. `mine`: this install sent it.
+- `deviceRef` is `device.ref` from the report, when it had a good one: the sending device's code in
+  its pool, which the pool's devices turn back into its name. The name itself never reaches the
+  server. `mine`: this install sent it.
 - The email, the logs, the rest of the device data and the GitHub issue never come back to the apps.
 
 **`POST /v1/:app/bugs`** with `{ "body", "steps"?, "email"?, "logs"?, "device"? }` returns 201
 `{ "bug": Bug }`.
 
 - `body` (what went wrong) is trimmed, 3–2000 characters. `steps` (how to make it happen again) 0–2000.
-- `email` is optional, and only the admin page shows it. One that doesn't look like an address is a
-  400 `bad_bug`, like any other bad field.
+- `email` is optional, so the sender gets updates (see Emails below). Only the admin page shows it.
+  One that doesn't look like an address is a 400 `bad_bug`, like any other bad field.
 - `logs` is text. Over 256 KB, only the newest 256 KB are kept, from a line start.
 - `device` is an object of short values: up to 30 keys of `A-Z a-z 0-9 _ . -` (up to 32 characters),
   each a string, number or boolean of at most 200 characters. Anything else is dropped, not refused.
-  The kits send `name`, `model`, `os`, `version`, `build`, `locale` and what the app adds.
+  `name` and `deviceName` are always dropped, and so is a `ref` that isn't 16 lowercase hex
+  characters. The kits send `model`, `os`, `version`, `build`, `language`, `region`, `poolSize`,
+  `lastSync`, `ref` and what the app adds.
 - At most 5 reports per install and app per UTC day (429 `too_many_reports`).
 
 **`POST /v1/:app/bugs/:id/screenshots`** with a PNG or JPEG as the body returns 201
@@ -171,8 +177,13 @@ Everything under `/admin`, including its static files, goes through `src/access.
 
 The admin calls:
 
-- `GET /admin`: the page.
-- `GET /admin/api/:app`: the overview, `{ app, now, ideas, waiting }`.
+- `GET /admin`: the page. Each app has two tabs: Ideas (waiting, all ideas, the open one and its
+  voters) and Bugs (new reports with quick moves, all reports, the open one with its device data, log,
+  screenshots and the other reports from its pool). Both show the GitHub issue, with links to open,
+  link or unlink one.
+- `GET /admin/api/:app`: the overview, `{ app, now, repo, bugs, ideas, waiting }`.
+  - `repo` is the app's GitHub repo from `GITHUB_REPOS`, or null.
+  - `bugs` counts the reports: `{ total, new, open }`, where open is new, planned or working.
   - Each approved idea has its stats:
     - `votes`
     - `active`: its voters with a `seen` row in the last 14 UTC days, today included
@@ -203,13 +214,15 @@ The admin calls:
 
 Bug reports:
 
-- `GET /admin/api/:app/bugs`: every report, new ones first (oldest first), then working, planned,
-  fixed and rejected, each by when it last moved. Without the email, logs and body; `hasEmail`,
-  `hasLogs`, `hasSteps` say what's there.
+- `GET /admin/api/:app/bugs`: `{ app, now, repo, bugs }`, every report, new ones first (oldest
+  first), then working, planned, fixed, and not a bug and closed, each by when it last moved. Without
+  the email, logs and body; `hasEmail`, `hasLogs`, `hasSteps` say what's there.
 - `GET /admin/api/:app/bugs/:id`: the whole report, with `email`, `device`, `logs`, `files` and up to
   10 `related` reports from the same pool or install.
 - `GET /admin/api/:app/bugs/:id/screenshots/:n`: a screenshot, as the image.
-- `POST /admin/api/:app/bugs/:id` with `{ status?, note?, shippedIn?, title? }`, as for ideas.
+- `POST /admin/api/:app/bugs/:id` with `{ status?, note?, shippedIn?, title?, notify? }`, as for
+  ideas. A move (back to `new` isn't one) or a new note emails the sender, when they left an address,
+  unless `notify` is false. The answer then has `email: { sent: true }` or `email: { error }`.
 - `DELETE /admin/api/:app/bugs/:id`: the report and its screenshots, for good. An issue stays.
 
 GitHub issues, for ideas and reports alike. The repo for each app is in `GITHUB_REPOS` (pooled's go in
@@ -218,7 +231,7 @@ secret:
 
 - Setting the status to `planned` or `working` opens an issue, when there's none, labelled
   `enhancement` or `bug`, and `board`. Back to one of those from a closed status opens it again.
-- `done` and `fixed` close it as completed, `declined` and `rejected` as not planned.
+- `done` and `fixed` close it as completed, `declined`, `notbug` and `rejected` as not planned.
 - The issue links to the item on the admin page. It has the text, steps and device, never the email
   or logs. An @ in what people wrote can't mention anyone.
 - Every admin view of an idea or a report has `issue`: `{ repo, number, url }` or null.
@@ -228,6 +241,22 @@ secret:
   keeps it), `{ url }` links an existing issue, `{ url: null }` forgets the link.
 - `POST /admin/api/github/sync` opens an issue for every accepted idea and report without one, 20 at a
   time, and answers `{ opened, failed }`. The daily cron does the same.
+
+## Emails
+
+Someone who left an address on a report hears when it moves or gets a new note, and nothing else:
+
+- From `updates@ideas.quadcodes.dev`, with Cloudflare's email sending (the `EMAIL` binding). The
+  subject says the app and the status ("Your Kept bug report: Fixed in 1.17"), or "A note on your Kept
+  bug report". The text has the report's title, the status in a line, the note, and where to follow
+  it in the app. Never the logs or device data.
+- Every email has a stop link, `/stop/:id/:token`, and the one-click unsubscribe headers that mail
+  apps show as a button. GET asks first, so link checkers stop nothing; POST stops, deletes the address
+  and answers "Emails stopped". A link that's used up or wrong says "Already stopped".
+- The daily cron deletes the address 90 days after a report closed (fixed, not a bug or closed).
+- On the Workers Free plan, Cloudflare only sends to the account's own verified addresses: anyone
+  else is `email: { error }` with "not sent". Sending to everyone needs Workers Paid.
+- `wrangler dev` doesn't send: it writes each email to `.wrangler/tmp/email/`.
 
 ## Public pages
 

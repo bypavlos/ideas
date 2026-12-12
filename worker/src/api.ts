@@ -22,6 +22,7 @@ import {
 	deviceData,
 	imageType,
 	logsOf,
+	newEmailToken,
 	poolPattern,
 	REPORTS_PER_DAY,
 	SCREENSHOT_MAX_BYTES,
@@ -320,7 +321,7 @@ async function bugs(env: Bindings, app: string, caller: Caller) {
 				`select b.*, (select count(*) from bug_files f where f.bug = b.id) as screenshots from bugs b
 				where b.app = ?1 and (b.reporter = ?2 or (?3 is not null and (b.pool = ?3
 					or b.reporter in (select voter from reporters where app = ?1 and pool = ?3))))
-				order by b.created_at desc limit 100`,
+				order by b.created_at desc, b.rowid desc limit 100`,
 			)
 			.bind(app, caller.voter, caller.pool),
 	])
@@ -368,12 +369,13 @@ async function postBug(request: Request, env: Bindings, app: string, caller: Cal
 		status_at: now,
 		history,
 		issue: null,
+		email_token: text.email ? newEmailToken() : null,
 	}
 	await env.DB.batch([
 		env.DB.prepare(
 			`insert into bugs (id, app, title, body, steps, email, status, reporter, pool, device, logs,
-				version, country, created_at, status_at, history)
-			values (?1, ?2, ?3, ?4, ?5, ?6, 'new', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14)`,
+				version, country, created_at, status_at, history, email_token)
+			values (?1, ?2, ?3, ?4, ?5, ?6, 'new', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15)`,
 		).bind(
 			row.id,
 			app,
@@ -389,6 +391,7 @@ async function postBug(request: Request, env: Bindings, app: string, caller: Cal
 			caller.country,
 			now,
 			history,
+			row.email_token,
 		),
 		env.DB.prepare(
 			`insert into reporters (app, voter, pool) values (?1, ?2, ?3)

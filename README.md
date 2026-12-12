@@ -6,8 +6,9 @@ owner to approve it before anyone else sees it. Then the board shows what's plan
 worked on and what shipped.
 
 The apps also send bug reports, with device data, logs and screenshots, and each device pool follows
-the reports it sent. The owner triages them on the same admin page. Accepted ideas and reports get a
-GitHub issue in the app's repo, linked both ways; the apps never see it.
+the reports it sent. The owner triages them on the same admin page, in a Bugs tab next to Ideas.
+Someone who leaves an email gets one when their report moves. Accepted ideas and reports get a GitHub
+issue in the app's repo, linked both ways; the apps never see it.
 
 Three parts, one contract:
 
@@ -68,7 +69,18 @@ bunx wrangler deploy
 ```
 
 `wrangler deploy` also adds the `ideas.quadcodes.dev` custom domain and the daily cron (03:30 UTC),
-which deletes check-ins older than 90 days and opens the GitHub issues still missing.
+which deletes check-ins older than 90 days and the emails on reports closed that long ago, and opens
+the GitHub issues still missing.
+
+The emails about bug reports go out with Cloudflare's email sending, from
+`updates@ideas.quadcodes.dev`. Once:
+
+```bash
+bunx wrangler email sending enable ideas.quadcodes.dev   # adds the sending records to the zone
+```
+
+On Workers Free it only sends to the account's own verified addresses; everyone else needs Workers
+Paid. Until then a report still moves, and the admin page says the email wasn't sent.
 
 GitHub issues for accepted ideas and bug reports need a token, once:
 

@@ -16,14 +16,21 @@ describe("sending a report", () => {
 			steps: "1. check off on the widget\n2. open the app",
 			email: " someone@example.com ",
 			logs: "12:00 widget tapped\n12:01 app opened",
-			device: { name: "Purple Daisy", model: "iPhone 15 Pro", os: "iOS 26.2", build: 457, poolSize: 3 },
+			device: {
+				name: "Purple Daisy",
+				ref: "0a1b2c3d4e5f6789",
+				model: "iPhone 15 Pro",
+				os: "iOS 26.2",
+				build: 457,
+				poolSize: 3,
+			},
 		})
 		expect(status).toBe(201)
 		expect(body.bug).toMatchObject({
 			title: "Checking off a habit on the widget",
 			steps: "1. check off on the widget\n2. open the app",
 			status: "new",
-			deviceName: "Purple Daisy",
+			deviceRef: "0a1b2c3d4e5f6789",
 			screenshots: 0,
 			mine: true,
 		})
@@ -42,8 +49,11 @@ describe("sending a report", () => {
 			logs: "12:00 widget tapped\n12:01 app opened",
 			issue: null,
 		})
+		// a device's name never leaves its pool, even when an app sends it
+		expect(JSON.stringify(stored)).not.toContain("Purple Daisy")
+		expect(stored!.email_token).toMatch(/^[0-9a-f]{32}$/)
 		expect(JSON.parse(stored!.device)).toEqual({
-			name: "Purple Daisy",
+			ref: "0a1b2c3d4e5f6789",
 			model: "iPhone 15 Pro",
 			os: "iOS 26.2",
 			build: "457",
@@ -66,8 +76,18 @@ describe("sending a report", () => {
 	it("keeps simple device data and drops the rest", async () => {
 		const install = new Install()
 		const id = await install.bug({
-			device: { model: "Pixel 9", "bad key": "x", long: "x".repeat(201), nested: { a: 1 }, empty: " ", on: true },
+			device: {
+				model: "Pixel 9",
+				"bad key": "x",
+				long: "x".repeat(201),
+				nested: { a: 1 },
+				empty: " ",
+				on: true,
+				ref: "Purple Daisy",
+				deviceName: "Purple Daisy",
+			},
 		})
+		// a device code has to be one, and a name never goes in
 		expect(JSON.parse((await row(id))!.device)).toEqual({ model: "Pixel 9", on: "true" })
 		const none = await install.bug({ device: ["not", "an", "object"] })
 		expect((await row(none))!.device).toBe("{}")
@@ -164,6 +184,29 @@ describe("the reports a device pool sees", () => {
 		expect(bug).toMatchObject({ id, status: "fixed", note: "Thanks, found it.", shippedIn: "1.17" })
 		expect(bug.history.map((entry: any) => entry.status)).toEqual(["new", "fixed"])
 		expect(bug).not.toHaveProperty("issue")
+	})
+})
+
+describe("reports on the admin page", () => {
+	it("counts an app's reports for its tab, and names the repo issues go to", async () => {
+		// other tests' reports share the database: count what these three add
+		const counts = async (app: string) => (await admin("GET", `/${app}`)).body.bugs
+		const before = await counts("kept")
+		const logged = await counts("logged")
+		const install = new Install()
+		const first = await install.bug()
+		const second = await install.bug()
+		const closed = await install.bug()
+		await admin("POST", `/kept/bugs/${first}`, { status: "planned" })
+		await admin("POST", `/kept/bugs/${closed}`, { status: "notbug" })
+		const { body: overview } = await admin("GET", "/kept")
+		expect(overview.bugs).toEqual({ total: before.total + 3, new: before.new + 1, open: before.open + 2 })
+		expect(overview.repo).toBe("bypavlos/kept")
+		const { body: list } = await admin("GET", "/kept/bugs")
+		expect(list.repo).toBe("bypavlos/kept")
+		const mine = list.bugs.filter((bug: any) => [first, second, closed].includes(bug.id))
+		expect(mine.map((bug: any) => bug.status)).toEqual(["new", "planned", "notbug"])
+		expect(await counts("logged")).toEqual(logged)
 	})
 })
 

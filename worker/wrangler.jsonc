@@ -19,6 +19,9 @@
 		"binding": "ASSETS",
 		"run_worker_first": ["/admin", "/admin/*"],
 	},
+	// emails to people who left an address on a bug report, when the report moves. cloudflare's
+	// email sending, set up for ideas.quadcodes.dev (`wrangler email sending enable`)
+	"send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["updates@ideas.quadcodes.dev"] }],
 	"routes": [{ "pattern": "ideas.quadcodes.dev", "custom_domain": true }],
 	"workers_dev": false,
 	// drops check-ins older than 90 days
