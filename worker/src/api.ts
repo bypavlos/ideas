@@ -15,6 +15,20 @@ import {
 	utcDay,
 	wrongMethod,
 } from "./http"
+import {
+	appBug,
+	type BugRow,
+	bugText,
+	deviceData,
+	imageType,
+	logsOf,
+	poolPattern,
+	REPORTS_PER_DAY,
+	SCREENSHOT_MAX_BYTES,
+	SCREENSHOT_WINDOW_MS,
+	SCREENSHOTS_MAX,
+	titleOf,
+} from "./bugs"
 import { appIdea, boardOrder, type IdeaRow, isApproved, isOpen } from "./ideas"
 
 // a voter's limits, per app
@@ -33,6 +47,8 @@ type Caller = {
 	device: string | null
 	version: string | null
 	country: string | null
+	/** the device pool's tag, for bug reports. only read there, and stored only with one */
+	pool: string | null
 }
 
 function callerOf(request: Request): Caller | Response {
@@ -44,11 +60,13 @@ function callerOf(request: Request): Caller | Response {
 	const device = request.headers.get("X-Ideas-Device")
 	const version = request.headers.get("X-Ideas-Version")?.trim()
 	const country = (request as { cf?: { country?: unknown } }).cf?.country
+	const pool = request.headers.get("X-Ideas-Pool")
 	return {
 		voter,
 		device: device && DEVICES.has(device) ? device : null,
 		version: version && /^[\x20-\x7e]{1,16}$/.test(version) ? version : null,
 		country: typeof country === "string" && /^[A-Z0-9]{2}$/.test(country) ? country : null,
+		pool: pool && poolPattern.test(pool) ? pool : null,
 	}
 }
 
@@ -78,6 +96,13 @@ export async function api(request: Request, env: Bindings, app: string, rest: st
 	} else if (first === "ideas" && id !== undefined && action === "report") {
 		methods = ["POST"]
 		handler = (caller) => report(request, env, app, id, caller)
+	} else if (first === "bugs" && id === undefined) {
+		methods = ["GET", "POST"]
+		handler = (caller) =>
+			request.method === "GET" ? bugs(env, app, caller) : postBug(request, env, app, caller)
+	} else if (first === "bugs" && id !== undefined && action === "screenshots") {
+		methods = ["POST"]
+		handler = (caller) => screenshot(request, env, app, id, caller)
 	} else if (first === "seen" && id === undefined) {
 		methods = ["POST"]
 		handler = (caller) => seen(env, app, caller)
@@ -158,6 +183,7 @@ async function post(request: Request, env: Bindings, app: string, caller: Caller
 		status_at: now,
 		history: "[]",
 		merged_into: null,
+		issue: null,
 	}
 	await env.DB.batch([
 		env.DB.prepare(
@@ -277,4 +303,136 @@ async function seen(env: Bindings, app: string, caller: Caller) {
 		.bind(app, caller.voter, utcDay(Date.now()), caller.version, caller.device, caller.country)
 		.run()
 	return noContent()
+}
+
+type BugListRow = BugRow & { screenshots: number }
+
+/** GET /v1/:app/bugs: the reports this install and its device pool sent, newest first */
+async function bugs(env: Bindings, app: string, caller: Caller) {
+	const db = env.DB
+	const [, list] = await db.batch<BugListRow>([
+		// only for an install that sent a report: the pool it's in now, so the pool sees its reports
+		db
+			.prepare("update reporters set pool = ?3 where app = ?1 and voter = ?2 and pool is not ?3")
+			.bind(app, caller.voter, caller.pool),
+		db
+			.prepare(
+				`select b.*, (select count(*) from bug_files f where f.bug = b.id) as screenshots from bugs b
+				where b.app = ?1 and (b.reporter = ?2 or (?3 is not null and (b.pool = ?3
+					or b.reporter in (select voter from reporters where app = ?1 and pool = ?3))))
+				order by b.created_at desc limit 100`,
+			)
+			.bind(app, caller.voter, caller.pool),
+	])
+	return json({ bugs: list!.results.map((row) => appBug(row, row.screenshots, caller.voter)) })
+}
+
+/** POST /v1/:app/bugs: a new report. screenshots follow, one call each */
+async function postBug(request: Request, env: Bindings, app: string, caller: Caller) {
+	const body = await bodyObject(request)
+	if (!body) return refuse(400, "bad_body", "expected a json object")
+	const text = bugText(body)
+	if (typeof text === "string") return refuse(400, "bad_bug", text)
+	const logs = logsOf(body.logs)
+	if (logs instanceof Error) return refuse(400, "bad_bug", logs.message)
+	const device = deviceData(body.device)
+
+	const now = Date.now()
+	const today = await env.DB.prepare(
+		"select count(*) as n from bugs where app = ?1 and reporter = ?2 and created_at >= ?3",
+	)
+		.bind(app, caller.voter, startOfUtcDay(now))
+		.first<{ n: number }>()
+	if ((today?.n ?? 0) >= REPORTS_PER_DAY) {
+		return refuse(429, "too_many_reports", `at most ${REPORTS_PER_DAY} reports a day`)
+	}
+
+	const history = JSON.stringify([{ status: "new", at: now }])
+	const row: BugRow = {
+		id: newIdeaId(),
+		app,
+		title: titleOf(text.body),
+		body: text.body,
+		steps: text.steps,
+		email: text.email,
+		status: "new",
+		note: null,
+		shipped_in: null,
+		reporter: caller.voter,
+		pool: caller.pool,
+		device: JSON.stringify(device),
+		logs,
+		version: caller.version,
+		country: caller.country,
+		created_at: now,
+		status_at: now,
+		history,
+		issue: null,
+	}
+	await env.DB.batch([
+		env.DB.prepare(
+			`insert into bugs (id, app, title, body, steps, email, status, reporter, pool, device, logs,
+				version, country, created_at, status_at, history)
+			values (?1, ?2, ?3, ?4, ?5, ?6, 'new', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14)`,
+		).bind(
+			row.id,
+			app,
+			row.title,
+			row.body,
+			row.steps,
+			row.email,
+			caller.voter,
+			caller.pool,
+			row.device,
+			logs,
+			caller.version,
+			caller.country,
+			now,
+			history,
+		),
+		env.DB.prepare(
+			`insert into reporters (app, voter, pool) values (?1, ?2, ?3)
+			on conflict (app, voter) do update set pool = excluded.pool`,
+		).bind(app, caller.voter, caller.pool),
+	])
+	return json({ bug: appBug(row, 0, caller.voter) }, 201)
+}
+
+/** POST /v1/:app/bugs/:id/screenshots: a png or jpeg as the body, from the install that sent the
+ * report, within an hour of it */
+async function screenshot(request: Request, env: Bindings, app: string, id: string, caller: Caller) {
+	if (!ideaIdPattern.test(id)) return notFound()
+	const bug = await env.DB.prepare(
+		"select reporter, created_at from bugs where id = ?1 and app = ?2",
+	)
+		.bind(id, app)
+		.first<{ reporter: string; created_at: number }>()
+	if (!bug || bug.reporter !== caller.voter) return notFound()
+	const now = Date.now()
+	if (now - bug.created_at > SCREENSHOT_WINDOW_MS) {
+		return refuse(409, "too_late", "screenshots go up within an hour of the report")
+	}
+	const declared = Number(request.headers.get("Content-Length") ?? "0")
+	if (declared > SCREENSHOT_MAX_BYTES) return refuse(413, "too_big", "at most 1.5 MB a screenshot")
+	const bytes = new Uint8Array(await request.arrayBuffer())
+	if (bytes.length > SCREENSHOT_MAX_BYTES) return refuse(413, "too_big", "at most 1.5 MB a screenshot")
+	const type = imageType(bytes)
+	if (!type) return refuse(415, "bad_image", "a screenshot must be a png or a jpeg")
+
+	const { meta } = await env.DB.prepare(
+		`insert or ignore into bug_files (bug, n, type, size, data, created_at)
+		select ?1, (select coalesce(max(n), 0) + 1 from bug_files where bug = ?1), ?2, ?3, ?4, ?5
+		where (select count(*) from bug_files where bug = ?1) < ?6`,
+	)
+		.bind(id, type, bytes.length, bytes.buffer, now, SCREENSHOTS_MAX)
+		.run()
+	const count = await env.DB.prepare("select count(*) as n from bug_files where bug = ?1")
+		.bind(id)
+		.first<{ n: number }>()
+	if (meta.changes === 0) {
+		return (count?.n ?? 0) >= SCREENSHOTS_MAX
+			? refuse(409, "too_many_screenshots", `at most ${SCREENSHOTS_MAX} screenshots a report`)
+			: refuse(409, "busy", "one screenshot at a time")
+	}
+	return json({ screenshots: count?.n ?? 1 }, 201)
 }

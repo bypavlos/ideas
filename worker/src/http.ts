@@ -10,7 +10,14 @@ export type Bindings = {
 	ACCESS_AUD?: string
 	/** "1" skips the access check on /admin. for `wrangler dev` only, never on the deployed worker */
 	ADMIN_OPEN?: string
+	/** where each app's issues go, "kept:owner/repo,logged:owner/repo" */
+	GITHUB_REPOS?: string
+	/** a secret: a token that may write issues in those repos. without it nothing goes to github */
+	GITHUB_TOKEN?: string
 }
+
+/** where the admin page is, for the links in github issues */
+export const ORIGIN = "https://ideas.quadcodes.dev"
 
 export const DAY = 86_400_000
 

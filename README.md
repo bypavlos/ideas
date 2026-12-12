@@ -5,6 +5,10 @@ install gets a random voter id, has one vote per idea, and can post ideas. A new
 owner to approve it before anyone else sees it. Then the board shows what's planned, what's being
 worked on and what shipped.
 
+The apps also send bug reports, with device data, logs and screenshots, and each device pool follows
+the reports it sent. The owner triages them on the same admin page. Accepted ideas and reports get a
+GitHub issue in the app's repo, linked both ways; the apps never see it.
+
 Three parts, one contract:
 
 - **`worker/`**: the server. A Cloudflare Worker with D1 at `ideas.quadcodes.dev`. It has the app API
@@ -64,7 +68,16 @@ bunx wrangler deploy
 ```
 
 `wrangler deploy` also adds the `ideas.quadcodes.dev` custom domain and the daily cron (03:30 UTC),
-which deletes check-ins older than 90 days.
+which deletes check-ins older than 90 days and opens the GitHub issues still missing.
+
+GitHub issues for accepted ideas and bug reports need a token, once:
+
+```bash
+bunx wrangler secret put GITHUB_TOKEN   # fine-grained, Issues read and write on the repos in GITHUB_REPOS
+```
+
+Without it everything works, and nothing goes to GitHub. Once it's set, `POST /admin/api/github/sync`
+(or the next cron) opens the issues that are missing.
 
 `/admin` answers 503 "not locked yet" until it's locked:
 

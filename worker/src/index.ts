@@ -4,6 +4,7 @@
 
 import { admin } from "./admin"
 import { api } from "./api"
+import { syncIssues } from "./github"
 import { appsOf, type Bindings, notFound, wrongMethod } from "./http"
 import { indexPage, publicPage } from "./pages"
 import { prune } from "./prune"
@@ -19,9 +20,11 @@ export default {
 		}
 	},
 
-	// daily: forget check-ins older than 90 days
+	// daily: forget check-ins older than 90 days, and catch up on github issues for what's accepted
 	async scheduled(controller, env) {
 		await prune(env, controller.scheduledTime)
+		const { opened, failed } = await syncIssues(env)
+		if (opened.length + failed.length > 0) console.log(`github: opened ${opened.length}, failed ${failed.length}`)
 	},
 } satisfies ExportedHandler<Bindings>
 

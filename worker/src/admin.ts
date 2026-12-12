@@ -4,6 +4,25 @@
 import { checkAccess } from "./access"
 import { ideaText } from "./api"
 import {
+	adminBugOrder,
+	adminBugSummary,
+	type AdminBug,
+	BUG_STATUSES,
+	type BugHistoryEntry,
+	type BugRow,
+	isBugStatus,
+	TITLE_MAX,
+} from "./bugs"
+import {
+	followStatus,
+	type GithubResult,
+	isAccepted,
+	issueFromUrl,
+	type Item,
+	openIssue,
+	syncIssues,
+} from "./github"
+import {
 	appsOf,
 	type Bindings,
 	bodyObject,
@@ -41,9 +60,15 @@ export async function admin(request: Request, env: Bindings, path: string[]) {
 		return env.ASSETS ? env.ASSETS.fetch(request) : notFound()
 	}
 
-	const [, app, first, id, action, ...extra] = path
-	if (!app || !appsOf(env).includes(app) || extra.length > 0) return notFound()
 	const method = request.method
+	// every app at once: an issue for each accepted idea and report that has none
+	if (path[1] === "github" && path[2] === "sync" && path.length === 3) {
+		return method === "POST" ? json(await syncIssues(env)) : wrongMethod()
+	}
+	const [, app, first, id, action, ...extra] = path
+	if (!app || !appsOf(env).includes(app)) return notFound()
+	if (first === "bugs") return bugRoutes(request, env, app, id, action, extra)
+	if (extra.length > 0) return notFound()
 	if (first === undefined) return method === "GET" ? overview(env, app) : wrongMethod()
 	if (first !== "ideas") return notFound()
 	if (id === undefined) return method === "POST" ? create(request, env, app) : wrongMethod()
@@ -57,7 +82,21 @@ export async function admin(request: Request, env: Bindings, path: string[]) {
 	if (action === "approve") return approve(env, app, id)
 	if (action === "reject") return reject(env, app, id)
 	if (action === "merge") return merge(request, env, app, id)
+	if (action === "issue") return ideaIssue(request, env, app, id)
 	return notFound()
+}
+
+/** an idea with its votes, as an issue is made from */
+async function ideaItem(env: Bindings, row: IdeaRow): Promise<Item> {
+	const votes = await env.DB.prepare("select count(*) as n from votes where idea = ?1")
+		.bind(row.id)
+		.first<{ n: number }>()
+	return { kind: "idea", row, votes: votes?.n ?? 0 }
+}
+
+/** the answer to a change, with what went wrong with github when something did */
+function withGithub(data: Record<string, unknown>, result: GithubResult, status = 200) {
+	return json(result.error ? { ...data, github: { error: result.error } } : data, status)
 }
 
 /** an idea of the app that's still around: waiting or approved, not rejected or merged */
@@ -196,7 +235,12 @@ async function create(request: Request, env: Bindings, app: string) {
 	)
 		.bind(id, app, text.title, text.body, status, note ?? null, now, JSON.stringify(history))
 		.run()
-	return json({ idea: await adminView(env, app, id) }, 201)
+	let github: GithubResult = {}
+	if (isAccepted(status)) {
+		const row = await findIdea(env, app, id)
+		if (row) github = await openIssue(env, await ideaItem(env, row))
+	}
+	return withGithub({ idea: await adminView(env, app, id) }, github, 201)
 }
 
 /** POST /admin/api/:app/ideas/:id: change any of status, note, shippedIn, title, body */
@@ -247,7 +291,43 @@ async function update(request: Request, env: Bindings, app: string, id: string) 
 			.bind(...values)
 			.run()
 	}
-	return json({ idea: await adminView(env, app, id) })
+	let github: GithubResult = {}
+	const changed = await findIdea(env, app, id)
+	if (changed && changed.status !== row.status) {
+		github = await followStatus(env, await ideaItem(env, changed), row.status)
+	}
+	return withGithub({ idea: await adminView(env, app, id) }, github)
+}
+
+/** POST .../issue: {} opens an issue now (an item with one keeps it), { url } links an existing
+ * one, { url: null } forgets the link. for ideas and reports alike */
+async function linkIssue(
+	request: Request,
+	env: Bindings,
+	item: Item,
+): Promise<GithubResult | Response> {
+	const body = await bodyObject(request, true)
+	if (!body) return refuse(400, "bad_body", "expected a json object")
+	if (body.url === undefined) return openIssue(env, item)
+	let issue: string | null = null
+	if (body.url !== null) {
+		issue = typeof body.url === "string" ? issueFromUrl(body.url) : null
+		if (!issue) {
+			return refuse(400, "bad_url", "url must be a github issue's, https://github.com/owner/repo/issues/123")
+		}
+	}
+	await env.DB.prepare(`update ${item.kind === "idea" ? "ideas" : "bugs"} set issue = ?1 where id = ?2`)
+		.bind(issue, item.row.id)
+		.run()
+	return issue ? { issue } : {}
+}
+
+async function ideaIssue(request: Request, env: Bindings, app: string, id: string) {
+	const row = await findIdea(env, app, id)
+	if (!row) return notFound()
+	const result = await linkIssue(request, env, await ideaItem(env, row))
+	if (result instanceof Response) return result
+	return withGithub({ idea: await adminView(env, app, id) }, result)
 }
 
 /** POST .../approve: a waiting idea goes on the board as an idea */
@@ -317,4 +397,194 @@ async function merge(request: Request, env: Bindings, app: string, id: string) {
 			.bind(id, into, Date.now()),
 	])
 	return json({ idea: await adminView(env, app, into) })
+}
+
+// ---------- bug reports ----------
+
+function bugRoutes(
+	request: Request,
+	env: Bindings,
+	app: string,
+	id: string | undefined,
+	action: string | undefined,
+	extra: string[],
+) {
+	const method = request.method
+	if (id === undefined) return method === "GET" ? bugList(env, app) : wrongMethod()
+	if (!ideaIdPattern.test(id)) return notFound()
+	if (action === "screenshots" && extra.length === 1) {
+		return method === "GET" ? bugScreenshot(env, app, id, extra[0]!) : wrongMethod()
+	}
+	if (extra.length > 0) return notFound()
+	if (action === undefined) {
+		if (method === "GET") return bugDetail(env, app, id)
+		if (method === "POST") return bugUpdate(request, env, app, id)
+		if (method === "DELETE") return bugDelete(env, app, id)
+		return wrongMethod()
+	}
+	if (action === "issue") return method === "POST" ? bugIssue(request, env, app, id) : wrongMethod()
+	return notFound()
+}
+
+async function findBug(env: Bindings, app: string, id: string) {
+	return env.DB.prepare("select * from bugs where id = ?1 and app = ?2").bind(id, app).first<BugRow>()
+}
+
+async function screenshotsOf(env: Bindings, id: string) {
+	const { results } = await env.DB.prepare(
+		"select n, type, size from bug_files where bug = ?1 order by n",
+	)
+		.bind(id)
+		.all<{ n: number; type: string; size: number }>()
+	return results
+}
+
+async function bugView(env: Bindings, row: BugRow): Promise<AdminBug> {
+	const files = await screenshotsOf(env, row.id)
+	const { results: related } = await env.DB.prepare(
+		`select id, title, status, created_at from bugs
+		where app = ?1 and id != ?2 and (reporter = ?3 or (?4 is not null and pool = ?4))
+		order by created_at desc limit 10`,
+	)
+		.bind(row.app, row.id, row.reporter, row.pool)
+		.all<{ id: string; title: string; status: BugRow["status"]; created_at: number }>()
+	return {
+		...adminBugSummary(row, files.length),
+		body: row.body,
+		steps: row.steps,
+		email: row.email,
+		note: row.note,
+		shippedIn: row.shipped_in,
+		device: JSON.parse(row.device) as Record<string, string>,
+		logs: row.logs,
+		history: JSON.parse(row.history) as BugHistoryEntry[],
+		files,
+		related: related.map((bug) => ({
+			id: bug.id,
+			title: bug.title,
+			status: bug.status,
+			createdAt: bug.created_at,
+		})),
+	}
+}
+
+/** GET /admin/api/:app/bugs: every report, new ones first. without the logs, which can be long */
+async function bugList(env: Bindings, app: string) {
+	const { results } = await env.DB.prepare(
+		`select id, app, title, '' as body, case when steps = '' then '' else '.' end as steps,
+			case when email is null then null else '' end as email, status, note, shipped_in, reporter,
+			pool, device, case when logs is null then null else '' end as logs, version, country,
+			created_at, status_at, history, issue,
+			(select count(*) from bug_files f where f.bug = b.id) as screenshots
+		from bugs b where app = ?1`,
+	)
+		.bind(app)
+		.all<BugRow & { screenshots: number }>()
+	return json({
+		app,
+		now: Date.now(),
+		bugs: results.map((row) => adminBugSummary(row, row.screenshots)).sort(adminBugOrder),
+	})
+}
+
+/** GET /admin/api/:app/bugs/:id: the whole report, with email, device data and logs */
+async function bugDetail(env: Bindings, app: string, id: string) {
+	const row = await findBug(env, app, id)
+	if (!row) return notFound()
+	return json({ bug: await bugView(env, row) })
+}
+
+/** GET .../screenshots/:n: one screenshot, as the image it is */
+async function bugScreenshot(env: Bindings, app: string, id: string, n: string) {
+	if (!/^[1-9]\d?$/.test(n)) return notFound()
+	const file = await env.DB.prepare(
+		`select f.type, f.data from bug_files f join bugs b on b.id = f.bug
+		where f.bug = ?1 and f.n = ?2 and b.app = ?3`,
+	)
+		.bind(id, Number(n), app)
+		.first<{ type: string; data: ArrayBuffer | number[] }>()
+	if (!file) return notFound()
+	const bytes = Array.isArray(file.data) ? Uint8Array.from(file.data) : new Uint8Array(file.data)
+	return new Response(bytes, {
+		headers: {
+			"Content-Type": file.type,
+			"Cache-Control": "private, max-age=3600",
+			"X-Content-Type-Options": "nosniff",
+		},
+	})
+}
+
+/** POST /admin/api/:app/bugs/:id: change any of status, note, shippedIn, title. a status that
+ * accepts it opens a github issue, one that closes it closes the issue */
+async function bugUpdate(request: Request, env: Bindings, app: string, id: string) {
+	const body = await bodyObject(request)
+	if (!body) return refuse(400, "bad_body", "expected a json object")
+	const row = await findBug(env, app, id)
+	if (!row) return notFound()
+
+	const sets: string[] = []
+	const values: unknown[] = []
+	const set = (column: string, value: unknown) => {
+		values.push(value)
+		sets.push(`${column} = ?${values.length}`)
+	}
+	if (body.title !== undefined) {
+		const title = typeof body.title === "string" ? body.title.trim() : ""
+		if (length(title) < 3 || length(title) > TITLE_MAX) {
+			return refuse(400, "bad_title", `title must be 3 to ${TITLE_MAX} characters`)
+		}
+		set("title", title)
+	}
+	const note = optionalText(body.note, 600, "note")
+	if (note instanceof Error) return refuse(400, "bad_note", note.message)
+	if (note !== undefined) set("note", note)
+	const shippedIn = optionalText(body.shippedIn, 16, "shippedIn")
+	if (shippedIn instanceof Error) return refuse(400, "bad_shipped_in", shippedIn.message)
+	if (shippedIn !== undefined) set("shipped_in", shippedIn)
+	if (body.status !== undefined) {
+		if (!isBugStatus(body.status)) {
+			return refuse(400, "bad_status", `status must be one of ${BUG_STATUSES.join(", ")}`)
+		}
+		if (body.status !== row.status) {
+			const now = Date.now()
+			const history = JSON.parse(row.history) as BugHistoryEntry[]
+			history.push({ status: body.status, at: now })
+			set("status", body.status)
+			set("status_at", now)
+			set("history", JSON.stringify(history))
+		}
+	}
+	if (sets.length > 0) {
+		values.push(id)
+		await env.DB.prepare(`update bugs set ${sets.join(", ")} where id = ?${values.length}`)
+			.bind(...values)
+			.run()
+	}
+	const changed = (await findBug(env, app, id))!
+	let github: GithubResult = {}
+	if (changed.status !== row.status) {
+		const files = await screenshotsOf(env, id)
+		github = await followStatus(env, { kind: "bug", row: changed, screenshots: files.length }, row.status)
+	}
+	return withGithub({ bug: await bugView(env, (await findBug(env, app, id))!) }, github)
+}
+
+/** DELETE /admin/api/:app/bugs/:id: the report and its screenshots, gone for good. an issue stays */
+async function bugDelete(env: Bindings, app: string, id: string) {
+	const row = await findBug(env, app, id)
+	if (!row) return notFound()
+	await env.DB.batch([
+		env.DB.prepare("delete from bug_files where bug = ?1").bind(id),
+		env.DB.prepare("delete from bugs where id = ?1").bind(id),
+	])
+	return json({ ok: true })
+}
+
+async function bugIssue(request: Request, env: Bindings, app: string, id: string) {
+	const row = await findBug(env, app, id)
+	if (!row) return notFound()
+	const files = await screenshotsOf(env, id)
+	const result = await linkIssue(request, env, { kind: "bug", row, screenshots: files.length })
+	if (result instanceof Response) return result
+	return withGithub({ bug: await bugView(env, (await findBug(env, app, id))!) }, result)
 }
