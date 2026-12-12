@@ -94,6 +94,7 @@
 					}
 					sentWith
 				}
+				.scrollDismissesKeyboard(.immediately)
 				.navigationTitle(Text("Report a bug"))
 				.navigationBarTitleDisplayMode(.inline)
 				.toolbar {
@@ -151,6 +152,7 @@
 				}
 				if room > 0 {
 					Button {
+						field = nil
 						choosing = true
 					} label: {
 						Tile {

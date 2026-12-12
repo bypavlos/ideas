@@ -15,7 +15,7 @@
 					Section {
 						VStack(alignment: .leading, spacing: 10) {
 							BugStatusChip(bug: bug, appName: bugs.appName)
-							Text(bug.title)
+							Text(bug.heading)
 								.font(.title2.bold())
 							let detail = bug.detail
 							if !detail.isEmpty {

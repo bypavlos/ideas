@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import Testing
 @testable import IdeasKit
 
@@ -86,6 +87,33 @@ struct BugLoadingTests {
 		#expect(bugs[1].steps == "")
 		#expect(!bugs[1].withLog)
 		#expect(bugs[1].history.isEmpty)
+	}
+
+	@Test func headsThePageWithTheWholeFirstLine() {
+		func bug(title: String, body: String) -> IdeasKit.Bug {
+			IdeasKit.Bug(id: "x", title: title, body: body, status: .new, createdAt: Date())
+		}
+		// the server cut the first line short at a word: the page shows all of it once
+		let long = "The streak resets to zero on the widget until I open the app again"
+		let cut = bug(title: "The streak resets to zero on the widget until I open…", body: "\(long)\nOnly on Mondays.")
+		#expect(cut.heading == long)
+		#expect(cut.detail == "Only on Mondays.")
+		// or in the middle of a word, with no space to cut at
+		let word = bug(title: "Supercalifragilistic…", body: "Supercalifragilisticexpialidocious")
+		#expect(word.heading == "Supercalifragilisticexpialidocious")
+		#expect(word.detail == "")
+		// the title is the first line, leading blank lines and all
+		let same = bug(title: "Widget check-off", body: "\n  Widget check-off  \nshows late")
+		#expect(same.heading == "Widget check-off")
+		#expect(same.detail == "shows late")
+		// the developer renamed it: their title, then everything the person wrote
+		let renamed = bug(title: "Widget lags after midnight", body: "Widget check-off\nshows late")
+		#expect(renamed.heading == "Widget lags after midnight")
+		#expect(renamed.detail == "Widget check-off\nshows late")
+		// a cut title that isn't the start of the first line is a rename too
+		let other = bug(title: "Something else…", body: "Widget check-off")
+		#expect(other.heading == "Something else…")
+		#expect(other.detail == "Widget check-off")
 	}
 
 	@Test func asksForThePoolsReportsByItsTag() async {
@@ -309,6 +337,28 @@ struct BugWordsTests {
 		#expect(!BugReports.looksLikeEmail("someone@example"))
 		#expect(!BugReports.looksLikeEmail("some one@example.com"))
 		#expect(!BugReports.looksLikeEmail("@example.com"))
+	}
+
+	@Test func readsBackTheAppsOwnLog() {
+		let subsystem = "ideaskit.tests.\(UUID().uuidString)"
+		let sync = Logger(subsystem: subsystem, category: "sync")
+		let other = Logger(subsystem: subsystem, category: "ui")
+		for count in 1...5 { sync.notice("nearby: \(count, privacy: .public) connected") }
+		sync.error("relay: refused")
+		other.notice("opened settings")
+
+		let log = BugReports.recentLog(subsystem: subsystem, categories: ["sync"])
+		#expect(log?.contains("notice sync: nearby: 1 connected") == true)
+		#expect(log?.contains("error sync: relay: refused") == true)
+		#expect(log?.contains("opened settings") == false)
+
+		// the newest lines when there are too many
+		let last = BugReports.recentLog(subsystem: subsystem, limit: 2)?.split(separator: "\n")
+		#expect(last?.count == 2)
+		#expect(last?.first?.hasSuffix("error sync: relay: refused") == true)
+		#expect(last?.last?.hasSuffix("notice ui: opened settings") == true)
+
+		#expect(BugReports.recentLog(subsystem: "ideaskit.tests.nothing-\(UUID().uuidString)") == nil)
 	}
 
 	@MainActor @Test func saysWhatWentWrongInPlainWords() {

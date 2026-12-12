@@ -122,14 +122,30 @@ public struct Bug: Identifiable, Hashable, Sendable, Decodable {
 	/// In the Open part of the list, not Done.
 	public var isOpen: Bool { [.new, .planned, .working, .unknown].contains(status) }
 
-	/// What it says under the title, after the title's own line: the body
-	/// without its first line, when the title is that line, or all of it
-	/// when the developer renamed the report or the title was cut short.
+	/// What heads the report's page: its first line in full, when the title
+	/// is that line or that line cut short, or else the title the developer
+	/// gave it.
+	public var heading: String {
+		guard let first = firstLine, !first.isEmpty else { return title }
+		if first == title { return first }
+		let cut = title.hasSuffix("…") ? String(title.dropLast()).trimmingCharacters(in: .whitespaces) : nil
+		if let cut, !cut.isEmpty, first.hasPrefix(cut) { return first }
+		return title
+	}
+
+	/// The rest of what the person wrote, under the heading: the body without
+	/// its first line when that line is the heading, or all of it.
 	public var detail: String {
 		let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard let first = firstLine, first == heading else { return text }
 		let lines = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
-		guard let first = lines.first, first.trimmingCharacters(in: .whitespaces) == title else { return text }
 		return lines.count > 1 ? lines[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+	}
+
+	private var firstLine: String? {
+		body.trimmingCharacters(in: .whitespacesAndNewlines)
+			.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first
+			.map { $0.trimmingCharacters(in: .whitespaces) }
 	}
 
 	/// When it last got `status`, if it ever did.
