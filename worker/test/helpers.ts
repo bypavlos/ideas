@@ -99,7 +99,49 @@ export class Install {
 	seen() {
 		return this.send("POST", "/seen")
 	}
+
+	/** the device pool's tag this install sends with bug report calls, if it's in one */
+	pool: string | null = null
+
+	private poolHeaders(): Record<string, string> {
+		return this.pool ? { "X-Ideas-Pool": this.pool } : {}
+	}
+
+	sendBug(body: unknown) {
+		return this.send("POST", "/bugs", body, this.poolHeaders())
+	}
+
+	/** sends a report and gives back its id */
+	async bug(body: Record<string, unknown> = {}) {
+		const { status, body: answer } = await this.sendBug({ body: "The streak resets at midnight", ...body })
+		if (status !== 201) throw new Error(`bug: ${status} ${JSON.stringify(answer)}`)
+		return answer.bug.id as string
+	}
+
+	async bugs(): Promise<any[]> {
+		const { status, body } = await this.send("GET", "/bugs", undefined, this.poolHeaders())
+		if (status !== 200) throw new Error(`bugs: ${status}`)
+		return body.bugs
+	}
+
+	async screenshot(id: string, bytes: Uint8Array, type = "image/png") {
+		const request = new Request(`${BASE}/v1/${this.app}/bugs/${id}/screenshots`, {
+			method: "POST",
+			headers: { "X-Ideas-Voter": this.voter, "Content-Type": type },
+			body: bytes,
+		})
+		return answer(await call(request, this.bindings))
+	}
 }
+
+/** a random device pool tag, as an app derives one from its pool's key */
+export function poolTag() {
+	return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("")
+}
+
+/** a tiny png and jpeg: only their first bytes matter here */
+export const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+export const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 5, 6, 7, 8])
 
 /** the admin api, open as under `wrangler dev` with ADMIN_OPEN=1 */
 export async function admin(method: string, path: string, body?: unknown, bindings: Partial<Bindings> = {}) {

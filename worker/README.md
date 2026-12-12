@@ -10,6 +10,8 @@ testing and deploying it is in the [root README](../README.md).
 - `src/pages.ts`: the public page `/:app`, the app list at `/`, and the admin page's HTML shell.
 - `public/admin/`: the admin page's script and styles, plain JS with no build step. `public/fonts/`
   has Iosevka.
+- `src/bugs.ts`: bug reports as stored and as the apps and the admin page see them.
+- `src/github.ts`: the GitHub issues for accepted ideas and reports.
 - `src/ideas.ts`, `src/http.ts`, `src/prune.ts`: shared pieces.
 
 No IP address is stored anywhere. The country comes only from `request.cf.country`.
@@ -39,11 +41,14 @@ people. Kits should branch on the status and the `code`:
 | status | code                                                       | when                                        |
 | ------ | ---------------------------------------------------------- | ------------------------------------------- |
 | 400    | `bad_voter`                                                | missing or malformed `X-Ideas-Voter`        |
-| 400    | `bad_body`, `bad_idea`, `bad_reason`                       | not a JSON object, bad title/body, bad reason |
+| 400    | `bad_body`, `bad_idea`, `bad_reason`, `bad_bug`            | not a JSON object, bad idea, reason or report |
 | 404    | `not_found`                                                | unknown app, path or idea, or not visible to this voter |
 | 405    | `method_not_allowed`                                       | wrong method on a known path                |
 | 409    | `closed`                                                   | voting on a `done` or `declined` idea       |
-| 429    | `too_many_waiting`, `too_many_posts`, `too_many_votes`     | the limits below                            |
+| 409    | `too_late`, `too_many_screenshots`, `busy`                 | a screenshot after the hour, a fourth, two at once |
+| 413    | `too_big`                                                  | a screenshot over 1.5 MB                    |
+| 415    | `bad_image`                                                | a screenshot that isn't a PNG or JPEG       |
+| 429    | `too_many_waiting`, `too_many_posts`, `too_many_votes`, `too_many_reports` | the limits below |
 | 500    | `internal`                                                 | a bug                                       |
 
 ### Idea
@@ -104,6 +109,50 @@ people. Kits should branch on the status and the `code`:
 A daily cron at 03:30 UTC deletes `seen` rows more than 90 days old (it keeps `today − 90` and
 newer).
 
+### Bug reports
+
+A report comes from one install (its voter id) and the device pool it's in. The app sends the pool as
+`X-Ideas-Pool`: 64 lowercase hex characters, the SHA-256 of `ideas-pool:` and the pool's key, so the
+server can't get back to the key and nobody outside the pool can guess the tag. Leave it out when the
+device isn't in a pool. A malformed one is ignored, as if left out. Only the two bug calls read it.
+
+```json
+{ "id", "title", "body", "steps", "status", "note"?, "shippedIn"?, "deviceName"?, "screenshots",
+  "createdAt", "statusAt", "history": [{ "status", "at" }], "mine" }
+```
+
+- `status`: `new` | `planned` | `working` | `fixed` | `rejected`.
+- `title` is the body's first line, cut at a word to 80 characters, until the owner renames it.
+- `deviceName` is `device.name` from the report, when it had one. `mine`: this install sent it.
+- The email, the logs, the rest of the device data and the GitHub issue never come back to the apps.
+
+**`POST /v1/:app/bugs`** with `{ "body", "steps"?, "email"?, "logs"?, "device"? }` returns 201
+`{ "bug": Bug }`.
+
+- `body` (what went wrong) is trimmed, 3–2000 characters. `steps` (how to make it happen again) 0–2000.
+- `email` is optional, and only the admin page shows it. One that doesn't look like an address is a
+  400 `bad_bug`, like any other bad field.
+- `logs` is text. Over 256 KB, only the newest 256 KB are kept, from a line start.
+- `device` is an object of short values: up to 30 keys of `A-Z a-z 0-9 _ . -` (up to 32 characters),
+  each a string, number or boolean of at most 200 characters. Anything else is dropped, not refused.
+  The kits send `name`, `model`, `os`, `version`, `build`, `locale` and what the app adds.
+- At most 5 reports per install and app per UTC day (429 `too_many_reports`).
+
+**`POST /v1/:app/bugs/:id/screenshots`** with a PNG or JPEG as the body returns 201
+`{ "screenshots": n }`.
+
+- Only the install that sent the report, within an hour of it. Anyone else gets a 404, a late one a
+  409 `too_late`.
+- At most 3 a report (409 `too_many_screenshots`), each at most 1.5 MB (413 `too_big`). Anything but
+  a PNG or JPEG, by its first bytes, is a 415 `bad_image`.
+
+**`GET /v1/:app/bugs`** returns 200 `{ "bugs": [Bug] }`, newest first, at most 100.
+
+- The reports this install sent, and with a pool, every report sent from that pool, plus the reports
+  of any install whose pool is that pool now. So after the pool's key changes, the older reports come
+  along as each device opens the list.
+- For an install that sent a report, this updates which pool it's in. Nothing else is recorded.
+
 ## Admin
 
 Everything under `/admin`, including its static files, goes through `src/access.ts`:
@@ -151,6 +200,34 @@ The admin calls:
 - `POST .../merge` with `{ into }`: a waiting or approved idea merges into another approved idea.
   - The votes move over. A voter who voted for both keeps a single vote with the earlier date.
   - The merged idea is gone everywhere (404), and its row stays as `merged`.
+
+Bug reports:
+
+- `GET /admin/api/:app/bugs`: every report, new ones first (oldest first), then working, planned,
+  fixed and rejected, each by when it last moved. Without the email, logs and body; `hasEmail`,
+  `hasLogs`, `hasSteps` say what's there.
+- `GET /admin/api/:app/bugs/:id`: the whole report, with `email`, `device`, `logs`, `files` and up to
+  10 `related` reports from the same pool or install.
+- `GET /admin/api/:app/bugs/:id/screenshots/:n`: a screenshot, as the image.
+- `POST /admin/api/:app/bugs/:id` with `{ status?, note?, shippedIn?, title? }`, as for ideas.
+- `DELETE /admin/api/:app/bugs/:id`: the report and its screenshots, for good. An issue stays.
+
+GitHub issues, for ideas and reports alike. The repo for each app is in `GITHUB_REPOS` (pooled's go in
+logged's repo, with "Pooled:" in the title and a `pooled` label), the token is the `GITHUB_TOKEN`
+secret:
+
+- Setting the status to `planned` or `working` opens an issue, when there's none, labelled
+  `enhancement` or `bug`, and `board`. Back to one of those from a closed status opens it again.
+- `done` and `fixed` close it as completed, `declined` and `rejected` as not planned.
+- The issue links to the item on the admin page. It has the text, steps and device, never the email
+  or logs. An @ in what people wrote can't mention anyone.
+- Every admin view of an idea or a report has `issue`: `{ repo, number, url }` or null.
+- When GitHub fails or there's no token, the change still happens, and the answer has
+  `github: { error }`.
+- `POST .../ideas/:id/issue` and `POST .../bugs/:id/issue`: `{}` opens one now (an item with one
+  keeps it), `{ url }` links an existing issue, `{ url: null }` forgets the link.
+- `POST /admin/api/github/sync` opens an issue for every accepted idea and report without one, 20 at a
+  time, and answers `{ opened, failed }`. The daily cron does the same.
 
 ## Public pages
 

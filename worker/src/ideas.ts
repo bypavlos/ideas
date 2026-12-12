@@ -1,5 +1,6 @@
 // ideas as stored, and as the apps and the admin page see them
 
+import { type IssueLink, issueLink } from "./github"
 import { DAY, lastDays, utcDay } from "./http"
 
 /** the statuses apps see once an idea is approved */
@@ -33,6 +34,8 @@ export type IdeaRow = {
 	status_at: number
 	history: string
 	merged_into: string | null
+	/** the github issue, "owner/repo#123", once it's accepted */
+	issue: string | null
 }
 
 /** an idea for an app, the v1 contract's shape */
@@ -179,6 +182,8 @@ export type AdminIdea = IdeaStats & {
 	approvedAt: number | null
 	statusAt: number
 	history: HistoryEntry[]
+	/** only on the admin page, never in the apps */
+	issue: IssueLink | null
 }
 
 export function adminIdea(row: IdeaRow, stats: IdeaStats): AdminIdea {
@@ -194,6 +199,7 @@ export function adminIdea(row: IdeaRow, stats: IdeaStats): AdminIdea {
 		approvedAt: row.approved_at,
 		statusAt: row.status_at,
 		history: JSON.parse(row.history) as HistoryEntry[],
+		issue: issueLink(row.issue),
 		...stats,
 	}
 }
