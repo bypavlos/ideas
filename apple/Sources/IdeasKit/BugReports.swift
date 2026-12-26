@@ -47,7 +47,7 @@ public final class BugReports {
 		public var steps = ""
 		public var email = ""
 		public var sendsLog = true
-		/// JPEGs, at most 3 (`BugReports.screenshot(from:)`).
+		/// PNGs or JPEGs, at most 3 (`BugReports.screenshot(from:)`).
 		public var screenshots: [Data] = []
 
 		public init() {}
@@ -62,6 +62,11 @@ public final class BugReports {
 	/// What the log holds, under its switch: "What Kept noted in the last
 	/// day: syncing, the relay, errors. No habit names."
 	public let logNote: String?
+	/// Over the log on a page of its own, which the form then has a way to:
+	/// how much it holds and what's never in it. Nil: no such page.
+	public let logPageNote: String?
+	/// Under the form's screenshots: when they help, and what they can show.
+	public let screenshotsNote: String?
 	/// What an address is for, under the form's email field: "Only if we may
 	/// write to you with a question about this report." The app says it, since
 	/// it has to match what the app's owner does with it.
@@ -91,6 +96,8 @@ public final class BugReports {
 		pool: @escaping @MainActor () -> Pool?,
 		log: (@Sendable () async -> String?)? = nil,
 		logNote: String? = nil,
+		logPageNote: String? = nil,
+		screenshotsNote: String? = nil,
 		emailNote: String,
 		model: String? = nil,
 		build: String? = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
@@ -99,6 +106,8 @@ public final class BugReports {
 		self.pool = pool
 		self.log = log
 		self.logNote = logNote
+		self.logPageNote = logPageNote
+		self.screenshotsNote = screenshotsNote
 		self.emailNote = emailNote
 		self.model = model ?? Self.machine()
 		self.build = build
@@ -200,7 +209,7 @@ public final class BugReports {
 		var failed = 0
 		for image in draft.screenshots.prefix(Self.maxScreenshots) {
 			do {
-				bug.screenshots = try await api.screenshot(image, type: "image/jpeg", bug: bug.id, pool: tag)
+				bug.screenshots = try await api.screenshot(image, type: Self.type(of: image), bug: bug.id, pool: tag)
 			} catch {
 				failed += 1
 			}
@@ -340,11 +349,18 @@ public final class BugReports {
 // MARK: - Screenshots and the log
 
 extension BugReports {
-	/// A picked image as a JPEG the server takes, at most about 1.4 MB: less
-	/// quality first, then smaller. Nil if it isn't an image.
+	/// A picked image the server takes, at most about 1.4 MB: the very same
+	/// pixels as a PNG when that fits, else a JPEG, with less quality first,
+	/// then smaller. What the file said about itself, like when and where it
+	/// was taken, isn't in it. Nil if it isn't an image.
 	public nonisolated static func screenshot(from data: Data, maxBytes: Int = 1_400_000) -> Data? {
 		#if canImport(UIKit)
 			guard var image = UIImage(data: data) else { return nil }
+			// a PNG can't say which way is up, so a turned photo skips it
+			if image.imageOrientation == .up, let png = image.pngData(), png.count <= maxBytes { return png }
+			for quality in [1, 0.98, 0.95, 0.9] {
+				if let jpeg = image.jpegData(compressionQuality: quality), jpeg.count <= maxBytes { return jpeg }
+			}
 			for _ in 0..<5 {
 				for quality in [0.8, 0.6, 0.45] {
 					if let jpeg = image.jpegData(compressionQuality: quality), jpeg.count <= maxBytes { return jpeg }
@@ -361,6 +377,11 @@ extension BugReports {
 		#else
 			return nil
 		#endif
+	}
+
+	/// What the server is told a screenshot is, from its first bytes.
+	nonisolated static func type(of image: Data) -> String {
+		image.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "image/png" : "image/jpeg"
 	}
 
 	/// This launch's log lines from `subsystem`, in `categories` when given,

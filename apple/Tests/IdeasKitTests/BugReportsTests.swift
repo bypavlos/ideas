@@ -2,6 +2,11 @@ import Foundation
 import OSLog
 import Testing
 @testable import IdeasKit
+#if canImport(UIKit)
+	import ImageIO
+	import UIKit
+	import UniformTypeIdentifiers
+#endif
 
 /// A report as the server sends it.
 func bugJSON(
@@ -235,6 +240,18 @@ struct BugSendingTests {
 		#expect(bugs.problem == nil)
 	}
 
+	@Test func saysWhatKindOfImageEachScreenshotIs() async throws {
+		let board = FakeBoard()
+		board.reply("POST /v1/kept/bugs", 201, ["bug": bugJSON("new1")])
+		board.reply("POST /v1/kept/bugs/new1/screenshots", 201, ["screenshots": 1])
+		let bugs = makeBugs(board)
+		var draft = BugReports.Draft()
+		draft.body = "It crashes"
+		draft.screenshots = [Data([0x89, 0x50, 0x4E, 0x47, 0x0D]), Data([0xFF, 0xD8, 0xFF, 0x01])]
+		try await bugs.send(draft)
+		#expect(board.calls.dropFirst().map { $0.headers["Content-Type"] } == ["image/png", "image/jpeg"])
+	}
+
 	@Test func saysWhenScreenshotsDidntGoThrough() async throws {
 		let board = FakeBoard()
 		board.reply("POST /v1/kept/bugs", 201, ["bug": bugJSON("new1")])
@@ -371,3 +388,82 @@ struct BugWordsTests {
 		)
 	}
 }
+
+#if canImport(UIKit)
+	/// Run these on a simulator: `xcodebuild test -scheme IdeasKit -destination …`.
+	struct BugScreenshotTests {
+		/// A picture of that size: flat, or noise that no format makes small.
+		private func picture(_ width: Int, _ height: Int, noise: Bool = false) -> CGImage {
+			var pixels = [UInt8](repeating: 200, count: width * height * 4)
+			if noise {
+				var random = SystemRandomNumberGenerator()
+				for index in pixels.indices { pixels[index] = UInt8.random(in: 0...255, using: &random) }
+			}
+			let context = CGContext(
+				data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+				space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+			return context.makeImage()!
+		}
+
+		private func file(_ image: CGImage, _ type: UTType, _ properties: [CFString: Any] = [:]) -> Data {
+			let data = NSMutableData()
+			let destination = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil)!
+			CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+			CGImageDestinationFinalize(destination)
+			return data as Data
+		}
+
+		private func properties(_ data: Data) -> [CFString: Any] {
+			let source = CGImageSourceCreateWithData(data as CFData, nil)!
+			return CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as! [CFString: Any]
+		}
+
+		@Test func aScreenshotGoesAsItIs() throws {
+			let original = picture(1206, 2622)
+			let sent = try #require(BugReports.screenshot(from: file(original, .png)))
+			#expect(BugReports.type(of: sent) == "image/png")
+			#expect(sent.count <= 1_400_000)
+			#expect(UIImage(data: sent)?.cgImage?.width == 1206)
+			#expect(UIImage(data: sent)?.cgImage?.height == 2622)
+		}
+
+		@Test func aBigOneLosesQualityBeforePixels() throws {
+			let sent = try #require(BugReports.screenshot(from: file(picture(1000, 1000, noise: true), .png)))
+			#expect(BugReports.type(of: sent) == "image/jpeg")
+			#expect(sent.count <= 1_400_000)
+			#expect(UIImage(data: sent)?.cgImage?.width == 1000)
+		}
+
+		@Test func aHugeOneStillFits() throws {
+			let sent = try #require(BugReports.screenshot(from: file(picture(4000, 3000, noise: true), .png)))
+			#expect(sent.count <= 1_400_000)
+		}
+
+		@Test func whenAndWhereItWasTakenStaysBehind() throws {
+			let taken: [CFString: Any] = [
+				kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:12:26 10:00:00"],
+				kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 37.9, kCGImagePropertyGPSLatitudeRef: "N"],
+			]
+			let photo = file(picture(300, 200), .jpeg, taken)
+			#expect(properties(photo)[kCGImagePropertyGPSDictionary] != nil)
+			for limit in [1_400_000, 1_000] {
+				guard let sent = BugReports.screenshot(from: photo, maxBytes: limit) else { continue }
+				#expect(properties(sent)[kCGImagePropertyGPSDictionary] == nil)
+				let exif = properties(sent)[kCGImagePropertyExifDictionary] as? [CFString: Any]
+				#expect(exif?[kCGImagePropertyExifDateTimeOriginal] == nil)
+			}
+		}
+
+		@Test func aTurnedPhotoStaysTheRightWayUp() throws {
+			let photo = file(picture(300, 200), .jpeg, [kCGImagePropertyOrientation: 6])
+			let sent = try #require(BugReports.screenshot(from: photo))
+			let image = try #require(UIImage(data: sent))
+			#expect(image.size.width * image.scale == 200)
+			#expect(image.size.height * image.scale == 300)
+		}
+
+		@Test func whatIsntAnImageDoesntGo() {
+			#expect(BugReports.screenshot(from: Data("hello".utf8)) == nil)
+		}
+	}
+#endif

@@ -25,7 +25,7 @@ public final class Ideas {
 		case card, dot, done
 	}
 
-	/// The board's name on the server: `kept`, `logged` or `pooled`.
+	/// The board's name on the server: `kept`, `logged`, `pooled` or `cropped`.
 	public let app: String
 	/// The app's name in copy, like "Kept".
 	public let appName: String

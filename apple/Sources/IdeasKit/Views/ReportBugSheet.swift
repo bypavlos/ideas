@@ -66,8 +66,14 @@
 					} header: {
 						optional(Text("Screenshots"), Text("up to 3"))
 					} footer: {
-						screenshots
-							.listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 21, trailing: 0))
+						VStack(alignment: .leading, spacing: 10) {
+							screenshots
+							if let note = bugs.screenshotsNote {
+								Text(note)
+									.padding(.horizontal, 16)
+							}
+						}
+						.listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 21, trailing: 0))
 					}
 					Section {
 						TextField("you@example.com", text: $draft.email)
@@ -92,6 +98,10 @@
 						Section {
 							Toggle("Send \(bugs.appName)'s log", isOn: $draft.sendsLog)
 								.accessibilityIdentifier("bug-log")
+							if bugs.logPageNote != nil {
+								NavigationLink("See what's in it") { BugLogPage(bugs: bugs) }
+									.accessibilityIdentifier("bug-log-page")
+							}
 						} footer: {
 							Text(note)
 						}
@@ -206,8 +216,7 @@
 			}
 		}
 
-
-		/// The picked images, made into JPEGs the server takes, in the order picked.
+		/// The picked images, made into ones the server takes, in the order picked.
 		private func take(_ items: [PhotosPickerItem]) {
 			guard !items.isEmpty else { return }
 			picked = []
@@ -217,8 +226,8 @@
 				for item in items {
 					defer { adding -= 1 }
 					guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
-					let jpeg = await Task.detached(priority: .userInitiated) { BugReports.screenshot(from: data) }.value
-					if let jpeg, draft.screenshots.count < BugReports.maxScreenshots { draft.screenshots.append(jpeg) }
+					let image = await Task.detached(priority: .userInitiated) { BugReports.screenshot(from: data) }.value
+					if let image, draft.screenshots.count < BugReports.maxScreenshots { draft.screenshots.append(image) }
 				}
 			}
 		}
