@@ -1,5 +1,6 @@
 // the calls the apps make, /v1/:app/.... the contract is in ../README.md, for this and the kits
 
+import { rulesOf } from "./apps"
 import {
 	type Bindings,
 	bodyObject,
@@ -55,7 +56,7 @@ type Caller = {
 	pool: string | null
 }
 
-function callerOf(request: Request): Caller | Response {
+function callerOf(request: Request, app: string): Caller | Response {
 	const voter = request.headers.get("X-Ideas-Voter")
 	if (!voter || !voterPattern.test(voter)) {
 		return refuse(400, "bad_voter", "X-Ideas-Voter must be a lowercase uuid v4")
@@ -63,7 +64,7 @@ function callerOf(request: Request): Caller | Response {
 	// the other two are only stored, so a bad one is dropped rather than refused
 	const device = request.headers.get("X-Ideas-Device")
 	const version = request.headers.get("X-Ideas-Version")?.trim()
-	const country = (request as { cf?: { country?: unknown } }).cf?.country
+	const country = rulesOf(app).country && (request as { cf?: { country?: unknown } }).cf?.country
 	const pool = request.headers.get("X-Ideas-Pool")
 	return {
 		voter,
@@ -113,7 +114,7 @@ export async function api(request: Request, env: Bindings, app: string, rest: st
 	}
 	if (!handler) return notFound()
 	if (!methods.includes(request.method)) return wrongMethod()
-	const caller = callerOf(request)
+	const caller = callerOf(request, app)
 	if (caller instanceof Response) return caller
 	return handler(caller)
 }

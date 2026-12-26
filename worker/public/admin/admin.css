@@ -5,17 +5,18 @@
 @font-face{font-family:Iosevka;font-weight:600;font-display:swap;src:url(/fonts/iosevka-latin-600-normal.woff2) format("woff2")}
 @font-face{font-family:Iosevka;font-weight:800;font-display:swap;src:url(/fonts/iosevka-latin-800-normal.woff2) format("woff2")}
 
+/* cropped is plum here: its own orange looks like kept's in a list */
 :root{
 	color-scheme:light dark;
 	--bg:#EFEEE9;--panel:#F9F8F4;--line:#D8D6CE;--ink:#121212;--dim:#62615B;--faint:#B3B1A9;
 	--accent:#A84808;--on-accent:#FFFFFF;--good:#2E7D3A;--warn:#8A6A00;
-	--kept:#D9432A;--logged:#2F4A7A;--pooled:#A84808;
+	--kept:#D9432A;--logged:#2F4A7A;--pooled:#A84808;--cropped:#A8326E;
 }
 @media (prefers-color-scheme:dark){
 	:root{
 		--bg:#0C0D0C;--panel:#131514;--line:#252927;--ink:#E8EAE6;--dim:#878D88;--faint:#454B47;
 		--accent:#FF9A3C;--on-accent:#1A0B00;--good:#7FD48A;--warn:#E0B341;
-		--kept:#FF6B4A;--logged:#93ABD8;--pooled:#FF9A3C;
+		--kept:#FF6B4A;--logged:#93ABD8;--pooled:#FF9A3C;--cropped:#F08ABB;
 	}
 }
 

@@ -1,20 +1,20 @@
 # ideas
 
-Feature requests and votes inside the apps: Kept first, then Logged and Pooled. No accounts. Each app
-install gets a random voter id, has one vote per idea, and can post ideas. A new idea waits for the
-owner to approve it before anyone else sees it. Then the board shows what's planned, what's being
-worked on and what shipped.
+Feature requests and votes inside the apps: Kept first, then Logged, Pooled and Cropped. No
+accounts. Each app install gets a random voter id, has one vote per idea, and can post ideas. A new
+idea waits for the owner to approve it before anyone else sees it. Then the board shows what's
+planned, what's being worked on and what shipped.
 
 The apps also send bug reports, with device data, logs and screenshots, and each device pool follows
 the reports it sent. The owner triages them on the same admin page, in a Bugs tab next to Ideas.
-Someone who leaves an email gets one when their report moves. Accepted ideas and reports get a GitHub
-issue in the app's repo, linked both ways; the apps never see it.
+Someone who leaves an email gets one when their report moves (not in Cropped). Accepted ideas and
+reports get a GitHub issue in the app's repo, linked both ways; the apps never see it.
 
 Three parts, one contract:
 
 - **`worker/`**: the server. A Cloudflare Worker with D1 at `ideas.quadcodes.dev`. It has the app API
   (`/v1/:app/...`), the admin page (`/admin`, behind Cloudflare Access) and a public page per app
-  (`/kept`, `/logged`, `/pooled`). The API contract the kits build against is in
+  (`/kept`, `/logged`, `/pooled`, `/cropped`). The API contract the kits build against is in
   [`worker/README.md`](worker/README.md).
 - **`apple/`**: IdeasKit, a Swift package with the client and the SwiftUI board (iOS 17+). The
   package manifest is `Package.swift` at the root, so an app adds this repo by its URL and a tag.
@@ -87,8 +87,9 @@ bunx wrangler deploy
 ```
 
 `wrangler deploy` also adds the `ideas.quadcodes.dev` custom domain and the daily cron (03:30 UTC),
-which deletes check-ins older than 90 days, the emails on reports closed that long ago and any
-screenshots and logs closed reports still have, and opens the GitHub issues still missing.
+which deletes check-ins older than 90 days, the emails on reports closed that long ago, any
+screenshots and logs closed reports still have and those on Cropped's reports older than 90 days, and
+opens the GitHub issues still missing.
 
 The emails about bug reports go out with Cloudflare's email sending, from
 `updates@ideas.quadcodes.dev`. Once:

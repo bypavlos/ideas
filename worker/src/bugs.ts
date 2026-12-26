@@ -1,5 +1,6 @@
 // bug reports as stored, and as the apps and the admin page see them
 
+import { rulesOf } from "./apps"
 import { type IssueLink, issueLink } from "./github"
 import { length } from "./http"
 import { voterCode } from "./ideas"
@@ -202,6 +203,8 @@ export type AdminBugSummary = {
 	screenshots: number
 	hasLogs: boolean
 	hasEmail: boolean
+	/** the sender is emailed when the report moves: they left an address, and their app does that */
+	emails: boolean
 	hasSteps: boolean
 	issue: IssueLink | null
 }
@@ -223,6 +226,7 @@ export function adminBugSummary(row: BugRow, screenshots: number): AdminBugSumma
 		screenshots,
 		hasLogs: row.logs !== null,
 		hasEmail: row.email !== null,
+		emails: row.email !== null && rulesOf(row.app).updates,
 		hasSteps: row.steps !== "",
 		issue: issueLink(row.issue),
 	}

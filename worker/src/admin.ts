@@ -3,6 +3,7 @@
 
 import { checkAccess } from "./access"
 import { ideaText } from "./api"
+import { rulesOf } from "./apps"
 import {
 	adminBugOrder,
 	adminBugSummary,
@@ -496,6 +497,7 @@ async function bugList(env: Bindings, app: string) {
 		app,
 		now: Date.now(),
 		repo: repoOf(env, app),
+		emails: rulesOf(app).updates,
 		bugs: results.map((row) => adminBugSummary(row, row.screenshots)).sort(adminBugOrder),
 	})
 }
@@ -529,8 +531,8 @@ async function bugScreenshot(env: Bindings, app: string, id: string, n: string) 
 
 /** POST /admin/api/:app/bugs/:id: change any of status, note, shippedIn, title. a status that
  * accepts it opens a github issue, one that closes it closes the issue and deletes the report's
- * screenshots and log. a move or a new note emails the sender, if they left an address, unless the
- * body says notify: false */
+ * screenshots and log. a move or a new note emails the sender, if they left an address and the app
+ * sends updates, unless the body says notify: false */
 async function bugUpdate(request: Request, env: Bindings, app: string, id: string) {
 	const body = await bodyObject(request)
 	if (!body) return refuse(400, "bad_body", "expected a json object")
