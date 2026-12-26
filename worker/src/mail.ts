@@ -3,6 +3,7 @@
 // has a stop link, and the one-click unsubscribe headers mail apps show as a button. stopping
 // forgets the address. nothing else ever goes to it
 
+import { rulesOf } from "./apps"
 import { type BugRow, type BugStatus, newEmailToken } from "./bugs"
 import { appName, type Bindings, escapeHtml as e, ORIGIN } from "./http"
 
@@ -88,9 +89,10 @@ function mailError(error: unknown) {
 	return `not sent: ${code ? `${code}, ` : ""}${message}`
 }
 
-/** emails the report's sender, if they left an address, about where the report is now */
+/** emails the report's sender, if they left an address, about where the report is now. an app without
+ * updates (./apps.ts) asks for the address only for a question, so it sends none */
 export async function sendUpdate(env: Bindings, row: BugRow, statusChanged: boolean): Promise<MailResult> {
-	if (!row.email) return {}
+	if (!row.email || !rulesOf(row.app).updates) return {}
 	if (!env.EMAIL) return { error: "not sent: no EMAIL binding" }
 	let token = row.email_token
 	if (!token) {

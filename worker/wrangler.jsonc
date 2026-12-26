@@ -24,18 +24,18 @@
 	"send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["updates@ideas.quadcodes.dev"] }],
 	"routes": [{ "pattern": "ideas.quadcodes.dev", "custom_domain": true }],
 	"workers_dev": false,
-	// drops check-ins older than 90 days
+	// drops what's too old to keep (src/prune.ts)
 	"triggers": { "crons": ["30 3 * * *"] },
 	"vars": {
 		// the boards there are, anything else is a 404
-		"APPS": "kept,logged,pooled",
+		"APPS": "kept,logged,pooled,cropped",
 		// cloudflare access in front of /admin: the team name (<team>.cloudflareaccess.com) and the
 		// application's audience tag. /admin answers 503 until both are set
 		"ACCESS_TEAM": "pvinis",
 		"ACCESS_AUD": "a81ca097b9b7cdc8d50a2a90eb4b553fefef15a036aab3899ebbfabbe40e3edc",
 		// where each app's github issues go. GITHUB_TOKEN is a secret (`wrangler secret put`), and
 		// without it nothing goes to github
-		"GITHUB_REPOS": "kept:bypavlos/kept,logged:bypavlos/logged,pooled:bypavlos/logged",
+		"GITHUB_REPOS": "kept:bypavlos/kept,logged:bypavlos/logged,pooled:bypavlos/logged,cropped:bypavlos/cropped",
 	},
 	// 8787 is wrangler's default and often taken
 	"dev": { "port": 8798 },

@@ -1,5 +1,5 @@
-// the ideas board: feature requests and votes for Kept, Logged and Pooled, one vote per app
-// install, no accounts. the apps call /v1 (./api.ts), the owner has /admin (./admin.ts) and
+// the ideas board: feature requests and votes for Kept, Logged, Pooled and Cropped, one vote per
+// app install, no accounts. the apps call /v1 (./api.ts), the owner has /admin (./admin.ts) and
 // everyone /:app (./pages.ts). everything is in one d1 database, ../migrations
 
 import { admin } from "./admin"
@@ -21,8 +21,9 @@ export default {
 		}
 	},
 
-	// daily: forget check-ins older than 90 days and the emails on reports closed that long ago, and
-	// catch up on github issues for what's accepted
+	// daily: forget check-ins older than 90 days, the emails on reports closed that long ago and the
+	// screenshots and logs that shouldn't be there anymore, and catch up on github issues for what's
+	// accepted
 	async scheduled(controller, env) {
 		await prune(env, controller.scheduledTime)
 		const { opened, failed } = await syncIssues(env)

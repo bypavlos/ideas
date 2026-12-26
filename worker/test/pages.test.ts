@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers"
 import { describe, expect, it } from "vitest"
 import { admin, approvedIdea, BASE, call, DAY, db, get, Install } from "./helpers"
 
-const bindings = { APPS: "kept,logged,pooled,showcase" }
+const bindings = { APPS: "kept,logged,pooled,cropped,showcase" }
 
 async function html(path: string, extra = {}) {
 	const response = await get(path, { ...bindings, ...extra })
@@ -112,7 +112,7 @@ describe("GET /", () => {
 	it("lists the apps", async () => {
 		const { status, text } = await html("/")
 		expect(status).toBe(200)
-		for (const app of ["kept", "logged", "pooled"]) expect(text).toContain(`href="/${app}"`)
+		for (const app of ["kept", "logged", "pooled", "cropped"]) expect(text).toContain(`href="/${app}"`)
 		expect(text).toContain("Kept")
 	})
 })
@@ -121,7 +121,7 @@ describe("GET /admin", () => {
 	it("is a shell that loads its script and styles, which the assets serve", async () => {
 		const page = await html("/admin", { ADMIN_OPEN: "1" })
 		expect(page.status).toBe(200)
-		expect(page.text).toContain(`data-apps="kept,logged,pooled,showcase"`)
+		expect(page.text).toContain(`data-apps="kept,logged,pooled,cropped,showcase"`)
 		expect(page.text).toContain(`src="/admin/admin.js"`)
 		expect(page.text).toContain(`href="/admin/admin.css"`)
 

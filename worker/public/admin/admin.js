@@ -1071,7 +1071,9 @@ function bugsTable(list) {
 			repo
 				? `PLANNED OR WORKING ON OPENS A GITHUB ISSUE IN ${upper(repo)} AND LINKS IT HERE. FIXED CLOSES IT, NOT A BUG OR CLOSED CLOSES IT AS NOT PLANNED. PEOPLE IN THE APP NEVER SEE THE LINK.`
 				: `NO GITHUB REPO IS SET FOR ${upper(state.app)} (GITHUB_REPOS IN WRANGLER.JSONC), SO NO ISSUES ARE OPENED.`,
-			" A MOVE OR A NEW NOTE EMAILS THE SENDER, IF THEY LEFT AN ADDRESS.",
+			list.emails
+				? " A MOVE OR A NEW NOTE EMAILS THE SENDER, IF THEY LEFT AN ADDRESS."
+				: ` ${upper(appName(state.app))} EMAILS NOBODY WHEN A REPORT MOVES: AN ADDRESS IS THERE TO WRITE TO WITH A QUESTION.`,
 		),
 	]
 }
@@ -1157,7 +1159,7 @@ function bugPanel(now) {
 				class: "inp",
 				rows: 2,
 				maxLength: 600,
-				placeholder: bug.hasEmail ? "SHOWN WITH THE REPORT IN THE APP, AND IN THE EMAIL" : "SHOWN WITH THE REPORT IN THE APP",
+				placeholder: bug.emails ? "SHOWN WITH THE REPORT IN THE APP, AND IN THE EMAIL" : "SHOWN WITH THE REPORT IN THE APP",
 				value: value("note"),
 				oninput: field("note"),
 			}),
@@ -1238,7 +1240,7 @@ function bugPanel(now) {
 					]
 				: null,
 			h("div", { class: "meta" }, history, bug.shippedIn ? ` · FIXED IN ${upper(bug.shippedIn)}` : null),
-			bug.hasEmail
+			bug.emails
 				? h(
 						"label",
 						{ class: "check" },

@@ -13,15 +13,18 @@ testing and deploying it is in the [root README](../README.md).
 - `src/bugs.ts`: bug reports as stored and as the apps and the admin page see them.
 - `src/github.ts`: the GitHub issues for accepted ideas and reports.
 - `src/mail.ts`: the emails to people who left an address on a report, and the stop page.
+- `src/apps.ts`: what's different per app. Cropped keeps no country, emails nobody, and drops
+  screenshots and logs 90 days after the report came. An app that isn't listed there has none of this.
 - `src/ideas.ts`, `src/http.ts`, `src/prune.ts`: shared pieces.
 
-No IP address is stored anywhere. The country comes only from `request.cf.country`.
+No IP address is stored anywhere. The country comes only from `request.cf.country`, and isn't stored
+for Cropped.
 
 ## API contract (v1)
 
 This is what the kits build against. Base URL `https://ideas.quadcodes.dev`. The apps are `kept`,
-`logged` and `pooled` (the `APPS` var); any other app is a 404. JSON in and out. Times are numbers in
-ms since the epoch. Ids are 10 characters of lowercase base32 (`a-z`, `2-7`).
+`logged`, `pooled` and `cropped` (the `APPS` var); any other app is a 404. JSON in and out. Times are
+numbers in ms since the epoch. Ids are 10 characters of lowercase base32 (`a-z`, `2-7`).
 
 Every app call sends these headers:
 
@@ -127,19 +130,20 @@ device isn't in a pool. A malformed one is ignored, as if left out. Only the two
   and `rejected` ("Closed") both close a report.
 - Closing a report (`fixed`, `notbug` or `rejected`) deletes its screenshots and log in the same step.
   What was written and the device data stay. Reopening it doesn't bring them back. The daily cron
-  deletes any a closed report still has.
+  deletes any a closed report still has. Cropped's go 90 days after the report came, open or not.
 - `title` is the body's first line, cut at a word to 80 characters, until the owner renames it.
 - `deviceRef` is `device.ref` from the report, when it had a good one: the sending device's code in
   its pool, which the pool's devices turn back into its name. The name itself never reaches the
   server. `mine`: this install sent it.
-- `screenshots` is how many it has, `withLog` whether it has a log: 0 and false once it's closed.
+- `screenshots` is how many it has, `withLog` whether it has a log: 0 and false once they're deleted.
 - The email, the log itself, the rest of the device data and the GitHub issue never come back to the apps.
 
 **`POST /v1/:app/bugs`** with `{ "body", "steps"?, "email"?, "logs"?, "device"? }` returns 201
 `{ "bug": Bug }`.
 
 - `body` (what went wrong) is trimmed, 3–2000 characters. `steps` (how to make it happen again) 0–2000.
-- `email` is optional, so the sender gets updates (see Emails below). Only the admin page shows it.
+- `email` is optional, so the sender gets updates (see Emails below), or for Cropped only so the owner
+  can write with a question. Only the admin page shows it.
   One that doesn't look like an address is a 400 `bad_bug`, like any other bad field.
 - `logs` is text. Over 256 KB, only the newest 256 KB are kept, from a line start.
 - `device` is an object of short values: up to 30 keys of `A-Z a-z 0-9 _ . -` (up to 32 characters),
@@ -219,16 +223,17 @@ The admin calls:
 
 Bug reports:
 
-- `GET /admin/api/:app/bugs`: `{ app, now, repo, bugs }`, every report, new ones first (oldest
+- `GET /admin/api/:app/bugs`: `{ app, now, repo, emails, bugs }`, every report, new ones first (oldest
   first), then working, planned, fixed, and not a bug and closed, each by when it last moved. Without
-  the email, logs and body; `hasEmail`, `hasLogs`, `hasSteps` say what's there.
+  the email, logs and body; `hasEmail`, `hasLogs`, `hasSteps` say what's there. `emails` says whether
+  the app emails senders at all, and on a report whether this one's sender would get one.
 - `GET /admin/api/:app/bugs/:id`: the whole report, with `email`, `device`, `logs`, `files` and up to
   10 `related` reports from the same pool or install.
 - `GET /admin/api/:app/bugs/:id/screenshots/:n`: a screenshot, as the image.
 - `POST /admin/api/:app/bugs/:id` with `{ status?, note?, shippedIn?, title?, notify? }`, as for
   ideas. A status that closes the report deletes its screenshots and log. A move (back to `new`
-  isn't one) or a new note emails the sender, when they left an address, unless `notify` is false.
-  The answer then has `email: { sent: true }` or `email: { error }`.
+  isn't one) or a new note emails the sender, when they left an address and the app sends updates,
+  unless `notify` is false. The answer then has `email: { sent: true }` or `email: { error }`.
 - `DELETE /admin/api/:app/bugs/:id`: the report and its screenshots, for good. An issue stays.
 
 GitHub issues, for ideas and reports alike. The repo for each app is in `GITHUB_REPOS` (pooled's go in
@@ -250,7 +255,8 @@ secret:
 
 ## Emails
 
-Someone who left an address on a report hears when it moves or gets a new note, and nothing else:
+Someone who left an address on a report hears when it moves or gets a new note, and nothing else.
+Cropped sends none of these (`src/apps.ts`): its form asks for the address only for a question.
 
 - From `updates@ideas.quadcodes.dev`, with Cloudflare's email sending (the `EMAIL` binding). The
   subject says the app and the status ("Your Kept bug report: Fixed in 1.17"), or "A note on your Kept
