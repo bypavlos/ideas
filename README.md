@@ -32,7 +32,7 @@ In an app (Kept's `project.yml`, with XcodeGen):
 packages:
   IdeasKit:
     url: https://github.com/bypavlos/ideas
-    exactVersion: 0.2.0
+    exactVersion: 0.3.0
 ```
 
 `Ideas(app: "kept", appName: "Kept", version:, deviceName:, sharesActivity:)` holds the board.
@@ -47,6 +47,7 @@ let bugs = BugReports(
   pool: { /* the device pool: its key, this device's id, the pool's names, the last sync */ },
   log: { await Task.detached { BugReports.recentLog(subsystem: "com.example.app", categories: ["sync"]) }.value },
   logNote: "What the app noted in the last day. No names.",
+  emailNote: "Only if we may write to you with a question about this report.",
   model: "iPhone 16 Pro"
 )
 ```

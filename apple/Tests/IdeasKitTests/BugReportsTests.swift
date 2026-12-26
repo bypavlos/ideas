@@ -52,6 +52,7 @@ func makeBugs(
 		pool: { pool },
 		log: log,
 		logNote: "What Kept noted in the last day.",
+		emailNote: "Only if we may write to you.",
 		model: "iPhone 17 Pro",
 		build: "457"
 	)
