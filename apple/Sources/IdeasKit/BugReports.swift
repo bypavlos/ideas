@@ -62,6 +62,10 @@ public final class BugReports {
 	/// What the log holds, under its switch: "What Kept noted in the last
 	/// day: syncing, the relay, errors. No habit names."
 	public let logNote: String?
+	/// What an address is for, under the form's email field: "Only if we may
+	/// write to you with a question about this report." The app says it, since
+	/// it has to match what the app's owner does with it.
+	public let emailNote: String
 	/// The device's model as people know it, "iPhone 17 Pro".
 	public let model: String
 	/// The app's build number, "214".
@@ -87,6 +91,7 @@ public final class BugReports {
 		pool: @escaping @MainActor () -> Pool?,
 		log: (@Sendable () async -> String?)? = nil,
 		logNote: String? = nil,
+		emailNote: String,
 		model: String? = nil,
 		build: String? = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
 	) {
@@ -94,6 +99,7 @@ public final class BugReports {
 		self.pool = pool
 		self.log = log
 		self.logNote = logNote
+		self.emailNote = emailNote
 		self.model = model ?? Self.machine()
 		self.build = build
 	}

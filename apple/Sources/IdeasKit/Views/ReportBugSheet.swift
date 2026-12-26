@@ -15,8 +15,8 @@
 	}
 
 	/// A new bug report: what went wrong, and if the person likes, the steps,
-	/// screenshots, an email for updates and the app's log, with what goes
-	/// along about the device in plain view.
+	/// screenshots, an email and the app's log, with what goes along about the
+	/// device in plain view.
 	struct ReportBugSheet: View {
 		let bugs: BugReports
 		@Environment(\.dismiss) private var dismiss
@@ -85,7 +85,7 @@
 							Text("That doesn't look like an email address.")
 								.foregroundStyle(.red)
 						} else {
-							Text("Add it to get an email when there's an update. Only the developer sees it.")
+							Text(bugs.emailNote)
 						}
 					}
 					if let note = bugs.logNote {
