@@ -86,8 +86,8 @@ bunx wrangler deploy
 ```
 
 `wrangler deploy` also adds the `ideas.quadcodes.dev` custom domain and the daily cron (03:30 UTC),
-which deletes check-ins older than 90 days and the emails on reports closed that long ago, and opens
-the GitHub issues still missing.
+which deletes check-ins older than 90 days, the emails on reports closed that long ago and any
+screenshots and logs closed reports still have, and opens the GitHub issues still missing.
 
 The emails about bug reports go out with Cloudflare's email sending, from
 `updates@ideas.quadcodes.dev`. Once:

@@ -11,6 +11,7 @@ import {
 	type BugHistoryEntry,
 	type BugRow,
 	isBugStatus,
+	isClosedBug,
 	TITLE_MAX,
 } from "./bugs"
 import {
@@ -527,8 +528,9 @@ async function bugScreenshot(env: Bindings, app: string, id: string, n: string) 
 }
 
 /** POST /admin/api/:app/bugs/:id: change any of status, note, shippedIn, title. a status that
- * accepts it opens a github issue, one that closes it closes the issue. a move or a new note emails
- * the sender, if they left an address, unless the body says notify: false */
+ * accepts it opens a github issue, one that closes it closes the issue and deletes the report's
+ * screenshots and log. a move or a new note emails the sender, if they left an address, unless the
+ * body says notify: false */
 async function bugUpdate(request: Request, env: Bindings, app: string, id: string) {
 	const body = await bodyObject(request)
 	if (!body) return refuse(400, "bad_body", "expected a json object")
@@ -537,6 +539,7 @@ async function bugUpdate(request: Request, env: Bindings, app: string, id: strin
 
 	const sets: string[] = []
 	const values: unknown[] = []
+	let closes = false
 	const set = (column: string, value: unknown) => {
 		values.push(value)
 		sets.push(`${column} = ?${values.length}`)
@@ -565,13 +568,17 @@ async function bugUpdate(request: Request, env: Bindings, app: string, id: strin
 			set("status", body.status)
 			set("status_at", now)
 			set("history", JSON.stringify(history))
+			closes = isClosedBug(body.status)
+			if (closes) set("logs", null)
 		}
 	}
 	if (sets.length > 0) {
 		values.push(id)
-		await env.DB.prepare(`update bugs set ${sets.join(", ")} where id = ?${values.length}`)
-			.bind(...values)
-			.run()
+		// one batch: a report is never closed with its screenshots still there
+		await env.DB.batch([
+			env.DB.prepare(`update bugs set ${sets.join(", ")} where id = ?${values.length}`).bind(...values),
+			...(closes ? [env.DB.prepare("delete from bug_files where bug = ?1").bind(id)] : []),
+		])
 	}
 	const changed = (await findBug(env, app, id))!
 	let github: GithubResult = {}

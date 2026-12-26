@@ -18,9 +18,12 @@ import {
 import {
 	appBug,
 	type BugRow,
+	type BugStatus,
 	bugText,
+	CLOSED_BUG_SQL,
 	deviceData,
 	imageType,
+	isClosedBug,
 	logsOf,
 	newEmailToken,
 	poolPattern,
@@ -402,15 +405,17 @@ async function postBug(request: Request, env: Bindings, app: string, caller: Cal
 }
 
 /** POST /v1/:app/bugs/:id/screenshots: a png or jpeg as the body, from the install that sent the
- * report, within an hour of it */
+ * report, within an hour of it and while it's open: closing it deletes them */
 async function screenshot(request: Request, env: Bindings, app: string, id: string, caller: Caller) {
 	if (!ideaIdPattern.test(id)) return notFound()
 	const bug = await env.DB.prepare(
-		"select reporter, created_at from bugs where id = ?1 and app = ?2",
+		"select reporter, status, created_at from bugs where id = ?1 and app = ?2",
 	)
 		.bind(id, app)
-		.first<{ reporter: string; created_at: number }>()
+		.first<{ reporter: string; status: BugStatus; created_at: number }>()
 	if (!bug || bug.reporter !== caller.voter) return notFound()
+	const closed = () => refuse(409, "closed", "the report is closed, it takes no more screenshots")
+	if (isClosedBug(bug.status)) return closed()
 	const now = Date.now()
 	if (now - bug.created_at > SCREENSHOT_WINDOW_MS) {
 		return refuse(409, "too_late", "screenshots go up within an hour of the report")
@@ -422,10 +427,12 @@ async function screenshot(request: Request, env: Bindings, app: string, id: stri
 	const type = imageType(bytes)
 	if (!type) return refuse(415, "bad_image", "a screenshot must be a png or a jpeg")
 
+	// the status is checked again as it's stored: the report can close while the bytes come in
 	const { meta } = await env.DB.prepare(
 		`insert or ignore into bug_files (bug, n, type, size, data, created_at)
 		select ?1, (select coalesce(max(n), 0) + 1 from bug_files where bug = ?1), ?2, ?3, ?4, ?5
-		where (select count(*) from bug_files where bug = ?1) < ?6`,
+		where (select count(*) from bug_files where bug = ?1) < ?6
+			and exists (select 1 from bugs where id = ?1 and status not in (${CLOSED_BUG_SQL}))`,
 	)
 		.bind(id, type, bytes.length, bytes.buffer, now, SCREENSHOTS_MAX)
 		.run()
@@ -433,6 +440,9 @@ async function screenshot(request: Request, env: Bindings, app: string, id: stri
 		.bind(id)
 		.first<{ n: number }>()
 	if (meta.changes === 0) {
+		const after = await env.DB.prepare("select status from bugs where id = ?1").bind(id).first<{ status: BugStatus }>()
+		if (!after) return notFound()
+		if (isClosedBug(after.status)) return closed()
 		return (count?.n ?? 0) >= SCREENSHOTS_MAX
 			? refuse(409, "too_many_screenshots", `at most ${SCREENSHOTS_MAX} screenshots a report`)
 			: refuse(409, "busy", "one screenshot at a time")

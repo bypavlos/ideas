@@ -13,6 +13,15 @@ export function isBugStatus(status: unknown): status is BugStatus {
 	return typeof status === "string" && (BUG_STATUSES as readonly string[]).includes(status)
 }
 
+/** the statuses that close a report. its screenshots and log are deleted the moment it gets one */
+export const CLOSED_BUG = ["fixed", "notbug", "rejected"] as const satisfies readonly BugStatus[]
+/** the same, for an sql `in (...)` */
+export const CLOSED_BUG_SQL = CLOSED_BUG.map((status) => `'${status}'`).join(", ")
+
+export function isClosedBug(status: BugStatus) {
+	return (CLOSED_BUG as readonly BugStatus[]).includes(status)
+}
+
 // what a report may hold
 export const BODY_MAX = 2000
 export const STEPS_MAX = 2000

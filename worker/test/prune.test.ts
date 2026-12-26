@@ -1,4 +1,5 @@
-// the daily cron: check-ins older than 90 days go, nothing else does. and the entry module itself
+// the daily cron: check-ins older than 90 days go, votes and voters stay. what it takes from closed
+// reports is in ./closing.test.ts and ./mail.test.ts. and the entry module itself
 
 import { createScheduledController } from "cloudflare:test"
 import { env } from "cloudflare:workers"
