@@ -24,6 +24,9 @@ Three parts, one contract:
 
 ```bash
 swift test   # the client against a stubbed server, on the Mac
+
+# the screenshots need UIKit, so they're tested on a simulator
+xcodebuild test -scheme IdeasKit -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
 In an app (Kept's `project.yml`, with XcodeGen):
@@ -32,7 +35,7 @@ In an app (Kept's `project.yml`, with XcodeGen):
 packages:
   IdeasKit:
     url: https://github.com/bypavlos/ideas
-    exactVersion: 0.3.0
+    exactVersion: 0.4.0
 ```
 
 `Ideas(app: "kept", appName: "Kept", version:, deviceName:, sharesActivity:)` holds the board.
@@ -47,6 +50,8 @@ let bugs = BugReports(
   pool: { /* the device pool: its key, this device's id, the pool's names, the last sync */ },
   log: { await Task.detached { BugReports.recentLog(subsystem: "com.example.app", categories: ["sync"]) }.value },
   logNote: "What the app noted in the last day. No names.",
+  logPageNote: "The last day. No names.",                     // optional: "See what's in it" opens the log
+  screenshotsNote: "They can show other people's names.",      // optional: under the screenshots
   emailNote: "Only if we may write to you with a question about this report.",
   model: "iPhone 16 Pro"
 )
@@ -56,6 +61,10 @@ let bugs = BugReports(
 `BugReportsBadge(bugs:)` the pill for its row. Call `bugs.appOpened()` when the app comes to the front,
 so news shows without opening the list. The pool's key never leaves the device: the server gets a tag
 made from it, and device names become a short code per device that the pool turns back into names.
+
+An app with a report screen of its own fills in a `BugReports.Draft` and calls `bugs.send(_:)`:
+`BugReports.screenshot(from:)` makes a picture one the server takes, and `BugLogPage(bugs:)` shows the
+log.
 
 ## Working on the worker
 
