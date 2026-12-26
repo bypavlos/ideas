@@ -45,7 +45,7 @@ people. Kits should branch on the status and the `code`:
 | 400    | `bad_body`, `bad_idea`, `bad_reason`, `bad_bug`            | not a JSON object, bad idea, reason or report |
 | 404    | `not_found`                                                | unknown app, path or idea, or not visible to this voter |
 | 405    | `method_not_allowed`                                       | wrong method on a known path                |
-| 409    | `closed`                                                   | voting on a `done` or `declined` idea       |
+| 409    | `closed`                                                   | voting on a `done` or `declined` idea, a screenshot for a closed report |
 | 409    | `too_late`, `too_many_screenshots`, `busy`                 | a screenshot after the hour, a fourth, two at once |
 | 413    | `too_big`                                                  | a screenshot over 1.5 MB                    |
 | 415    | `bad_image`                                                | a screenshot that isn't a PNG or JPEG       |
@@ -108,7 +108,8 @@ people. Kits should branch on the status and the `code`:
 - One row per day. A second check-in the same day updates it.
 
 A daily cron at 03:30 UTC deletes `seen` rows more than 90 days old (it keeps `today − 90` and
-newer).
+newer). It also takes the emails, screenshots and logs closed bug reports shouldn't have any more (see
+Bug reports and Emails).
 
 ### Bug reports
 
@@ -124,11 +125,14 @@ device isn't in a pool. A malformed one is ignored, as if left out. Only the two
 
 - `status`: `new` | `planned` | `working` | `fixed` | `notbug` | `rejected`. `notbug` ("Not a bug")
   and `rejected` ("Closed") both close a report.
+- Closing a report (`fixed`, `notbug` or `rejected`) deletes its screenshots and log in the same step.
+  What was written and the device data stay. Reopening it doesn't bring them back. The daily cron
+  deletes any a closed report still has.
 - `title` is the body's first line, cut at a word to 80 characters, until the owner renames it.
 - `deviceRef` is `device.ref` from the report, when it had a good one: the sending device's code in
   its pool, which the pool's devices turn back into its name. The name itself never reaches the
   server. `mine`: this install sent it.
-- `screenshots` is how many went with it, `withLog` whether a log did.
+- `screenshots` is how many it has, `withLog` whether it has a log: 0 and false once it's closed.
 - The email, the log itself, the rest of the device data and the GitHub issue never come back to the apps.
 
 **`POST /v1/:app/bugs`** with `{ "body", "steps"?, "email"?, "logs"?, "device"? }` returns 201
@@ -149,7 +153,7 @@ device isn't in a pool. A malformed one is ignored, as if left out. Only the two
 `{ "screenshots": n }`.
 
 - Only the install that sent the report, within an hour of it. Anyone else gets a 404, a late one a
-  409 `too_late`.
+  409 `too_late`, and one for a report that's closed by then a 409 `closed`.
 - At most 3 a report (409 `too_many_screenshots`), each at most 1.5 MB (413 `too_big`). Anything but
   a PNG or JPEG, by its first bytes, is a 415 `bad_image`.
 
@@ -222,8 +226,9 @@ Bug reports:
   10 `related` reports from the same pool or install.
 - `GET /admin/api/:app/bugs/:id/screenshots/:n`: a screenshot, as the image.
 - `POST /admin/api/:app/bugs/:id` with `{ status?, note?, shippedIn?, title?, notify? }`, as for
-  ideas. A move (back to `new` isn't one) or a new note emails the sender, when they left an address,
-  unless `notify` is false. The answer then has `email: { sent: true }` or `email: { error }`.
+  ideas. A status that closes the report deletes its screenshots and log. A move (back to `new`
+  isn't one) or a new note emails the sender, when they left an address, unless `notify` is false.
+  The answer then has `email: { sent: true }` or `email: { error }`.
 - `DELETE /admin/api/:app/bugs/:id`: the report and its screenshots, for good. An issue stays.
 
 GitHub issues, for ideas and reports alike. The repo for each app is in `GITHUB_REPOS` (pooled's go in
