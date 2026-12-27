@@ -25,6 +25,17 @@ export async function checkAccess(request: Request, env: Bindings): Promise<Resp
 	return ok ? null : forbidden()
 }
 
+/** whether a call that changes something comes from the admin page, or from something that isn't a
+ * page at all. browsers say where a call comes from, in Origin and Sec-Fetch-Site, and then it has
+ * to be the address it goes to. a script sends neither and only needs the access check above */
+export function fromAdminPage(request: Request) {
+	if (request.method === "GET" || request.method === "HEAD") return true
+	const site = request.headers.get("Sec-Fetch-Site")
+	if (site !== null && site !== "same-origin") return false
+	const origin = request.headers.get("Origin")
+	return origin === null || origin === new URL(request.url).origin
+}
+
 function forbidden() {
 	return new Response("forbidden\n", { status: 403 })
 }

@@ -10,6 +10,7 @@ testing and deploying it is in the [root README](../README.md).
 - `src/pages.ts`: the public page `/:app`, the app list at `/`, and the admin page's HTML shell.
 - `public/admin/`: the admin page's script and styles, plain JS with no build step. `public/fonts/`
   has Iosevka.
+- `src/blocked.ts`: the senders the owner blocked (see Blocked senders).
 - `src/bugs.ts`: bug reports as stored and as the apps and the admin page see them.
 - `src/github.ts`: the GitHub issues for accepted ideas and reports.
 - `src/mail.ts`: the emails to people who left an address on a report, and the stop page.
@@ -61,6 +62,7 @@ people. Kits should branch on the status and the `code`:
 | ------ | ---------------------------------------------------------- | ------------------------------------------- |
 | 400    | `bad_voter`                                                | missing or malformed `X-Ideas-Voter`        |
 | 400    | `bad_body`, `bad_idea`, `bad_reason`, `bad_bug`            | not a JSON object, bad idea, reason or report |
+| 403    | `blocked`                                                  | a new idea, a new vote or an idea report from a blocked sender |
 | 404    | `not_found`                                                | unknown app, path or idea, or not visible to this voter |
 | 405    | `method_not_allowed`                                       | wrong method on a known path                |
 | 409    | `closed`                                                   | voting on a `done` or `declined` idea, a screenshot for a closed report |
@@ -128,6 +130,20 @@ people. Kits should branch on the status and the `code`:
 A daily cron at 03:30 UTC deletes `seen` rows more than 90 days old (it keeps `today − 90` and
 newer). It also takes the emails, screenshots and logs closed bug reports shouldn't have any more (see
 Bug reports and Emails).
+
+### Blocked senders
+
+The owner can block an install, one app at a time. From then on its new ideas, new votes and idea
+reports are a 403 `blocked`, and nothing of them is stored, not even in `voters`.
+
+- Everything else works as before: reading the board, a repeat PUT of a vote it has, taking a vote
+  back, checking in, and bug reports with their screenshots. So nobody loses the way to reach the owner.
+- What it sent before stays, votes included.
+- The check comes after the ones for the text and the idea, and before the limits. So a bad idea is
+  still a 400, an idea it can't see a 404, and a vote on a `done` one a 409 `closed`.
+- IdeasKit up to 0.4.0 doesn't know the code. It shows its answer for any other refusal: "That didn't go
+  through. Try again in a bit."
+- A block is on the random voter id, so a new install of the app is a new sender.
 
 ### Bug reports
 
@@ -197,15 +213,19 @@ Everything under `/admin`, including its static files, goes through `src/access.
 - If the certs can't be fetched, that's a 403 too.
 - `ADMIN_OPEN=1` skips the check, only for `wrangler dev` (`bun run dev` sets it). Never set it on the
   deployed worker.
+- A call that changes something has to come from the admin page. When the browser says it comes from
+  somewhere else (`Origin` isn't the address the call goes to, or `Sec-Fetch-Site` isn't
+  `same-origin`), the answer is 403 `other_site`. A script sends neither header and goes through with
+  a valid sign-in. Reading isn't checked.
 - `/fonts/` is not behind the lock: it's only the font files.
 
 The admin calls:
 
-- `GET /admin`: the page. Each app has two tabs: Ideas (waiting, all ideas, the open one and its
-  voters) and Bugs (new reports with quick moves, all reports, the open one with its device data, log,
-  screenshots and the other reports from its pool). Both show the GitHub issue, with links to open,
-  link or unlink one.
-- `GET /admin/api/:app`: the overview, `{ app, now, repo, bugs, ideas, waiting }`.
+- `GET /admin`: the page. Each app has two tabs: Ideas (waiting, all ideas, the open one with its
+  reports and voters, and the blocked senders) and Bugs (new reports with quick moves, all reports, the
+  open one with its device data, log, screenshots and the other reports from its pool). Both show the
+  GitHub issue, with links to open, link or unlink one.
+- `GET /admin/api/:app`: the overview, `{ app, now, repo, bugs, ideas, waiting, blocked }`.
   - `repo` is the app's GitHub repo from `GITHUB_REPOS`, or null.
   - `bugs` counts the reports: `{ total, new, open }`, where open is new, planned or working.
   - Each approved idea has its stats:
@@ -216,11 +236,16 @@ The admin calls:
     - `reports`
   - Each waiting idea has the author's code (the first 4 characters of the voter id), device,
     country, version and age, and up to 2 `similar` approved ideas by shared title words.
+  - `blocked` has the blocked senders, newest first: `{ sender, code, device, country, version,
+    blockedAt }`.
 - `GET /admin/api/:app/ideas/:id`: the idea, and its voters, newest vote first. Each voter has:
   - `code`, `device`, `country`, `version`, `votedAt`
   - `lastSeen`: a `YYYY-MM-DD` day, or null, which means stats are off
   - `days`: 30 booleans, oldest first, today last
   - `posted`
+
+  And its `reports`, the newest 50, newest first: `{ sender, code, device, country, version, reason,
+  reportedAt, blocked }`.
 - `POST /admin/api/:app/ideas` with `{ title, body?, status?, note? }` returns 201. It adds an approved
   idea with no author and no vote. `status` defaults to `idea`, and the history starts there.
 - `POST /admin/api/:app/ideas/:id` with `{ status?, note?, shippedIn?, title?, body? }`.
@@ -235,6 +260,13 @@ The admin calls:
 - `POST .../merge` with `{ into }`: a waiting or approved idea merges into another approved idea.
   - The votes move over. A voter who voted for both keeps a single vote with the earlier date.
   - The merged idea is gone everywhere (404), and its row stays as `merged`.
+- `POST .../block`: `{}` blocks who posted the idea, a rejected or merged one included (409 `no_sender`
+  for an idea the owner added). `{ report }` blocks who sent that report of it, by its `sender`. Both
+  answer `{ sender, code }`. Blocking someone twice changes nothing.
+- `DELETE /admin/api/:app/blocked/:sender` unblocks. A 404 when that sender isn't blocked.
+- `sender` is 16 hex characters of a SHA-256 of the app and the voter id. The full voter id is enough
+  to act as that install, so it never leaves the server. Every admin view of an idea has
+  `blockedAuthor`: its poster's `sender` while they're blocked, or null.
 
 Bug reports:
 
