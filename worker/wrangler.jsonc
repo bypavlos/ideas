@@ -1,4 +1,4 @@
-// the ideas board at ideas.quadcodes.dev: `bun run deploy`. setting it up once is in ../README.md
+// the ideas board at ideas.bypavlos.dev: `bun run deploy`. setting it up once is in ../README.md
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "ideas",
@@ -19,10 +19,12 @@
 		"binding": "ASSETS",
 		"run_worker_first": ["/admin", "/admin/*"],
 	},
-	// emails to people who left an address on a bug report, when the report moves. cloudflare's
-	// email sending, set up for ideas.quadcodes.dev (`wrangler email sending enable`)
-	"send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["updates@ideas.quadcodes.dev"] }],
-	"routes": [{ "pattern": "ideas.quadcodes.dev", "custom_domain": true }],
+	// ideas.quadcodes.dev is where the board was. installed apps call it and sent emails link to it, so
+	// it stays (src/index.ts). `wrangler dev` answers as the first one here, so the new one is first
+	"routes": [
+		{ "pattern": "ideas.bypavlos.dev", "custom_domain": true },
+		{ "pattern": "ideas.quadcodes.dev", "custom_domain": true },
+	],
 	"workers_dev": false,
 	// drops what's too old to keep (src/prune.ts)
 	"triggers": { "crons": ["30 3 * * *"] },

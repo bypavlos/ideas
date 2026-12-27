@@ -59,7 +59,7 @@ public final class Ideas {
 	@ObservationIgnored private var voter: String?
 	@ObservationIgnored private var voting: Set<String> = []
 
-	public nonisolated static let defaultURL = URL(string: "https://ideas.quadcodes.dev")!
+	public nonisolated static let defaultURL = URL(string: "https://ideas.bypavlos.dev")!
 
 	public init(
 		app: String,

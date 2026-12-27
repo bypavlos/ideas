@@ -27,7 +27,6 @@ import {
 	imageType,
 	isClosedBug,
 	logsOf,
-	newEmailToken,
 	poolPattern,
 	REPORTS_PER_DAY,
 	SCREENSHOT_MAX_BYTES,
@@ -381,13 +380,13 @@ async function postBug(request: Request, env: Bindings, app: string, caller: Cal
 		status_at: now,
 		history,
 		issue: null,
-		email_token: text.email ? newEmailToken() : null,
+		email_token: null,
 	}
 	await env.DB.batch([
 		env.DB.prepare(
 			`insert into bugs (id, app, title, body, steps, email, status, reporter, pool, device, logs,
-				version, country, created_at, status_at, history, email_token)
-			values (?1, ?2, ?3, ?4, ?5, ?6, 'new', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15)`,
+				version, country, created_at, status_at, history)
+			values (?1, ?2, ?3, ?4, ?5, ?6, 'new', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14)`,
 		).bind(
 			row.id,
 			app,
@@ -403,7 +402,6 @@ async function postBug(request: Request, env: Bindings, app: string, caller: Cal
 			caller.country,
 			now,
 			history,
-			row.email_token,
 		),
 		env.DB.prepare(
 			`insert into reporters (app, voter, pool) values (?1, ?2, ?3)

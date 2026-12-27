@@ -41,9 +41,7 @@ const state = {
 	bugDetail: null,
 	bugDraft: {},
 	bugShow: "all",
-	/** email the sender when a save moves the report or changes the note */
-	notify: true,
-	/** what a change did besides the change (an email, what went wrong with github): { id, text }.
+	/** what a change did besides the change (what went wrong with github): { id, text }.
 	 * after a reject also { block: { id, code } }, to block who sent it */
 	notice: null,
 	overviews: {},
@@ -261,7 +259,6 @@ function readHash() {
 		state.saved = false
 		state.draft = {}
 		state.bugDraft = {}
-		state.notify = true
 	}
 	state.app = nextApp
 	state.tab = nextTab
@@ -272,11 +269,7 @@ function readHash() {
 
 /** what a change did besides the change, from its answer */
 function outcome(data) {
-	const parts = []
-	if (data && data.email && data.email.sent) parts.push("EMAILED THE SENDER")
-	if (data && data.email && data.email.error) parts.push(`EMAIL ${data.email.error}`)
-	if (data && data.github && data.github.error) parts.push(`GITHUB: ${data.github.error}`)
-	return parts.length > 0 ? parts.join(" · ") : null
+	return data && data.github && data.github.error ? `GITHUB: ${data.github.error}` : null
 }
 
 /** keeps what a change on an idea or a report did, to show next to it */
@@ -383,7 +376,6 @@ const bugSave = (id) =>
 			status: draft.status ?? bug.status,
 			shippedIn: draft.shippedIn ?? bug.shippedIn,
 			note: draft.note ?? bug.note,
-			notify: state.notify,
 		})
 		state.bugDraft = {}
 		state.saved = true
@@ -1166,9 +1158,7 @@ function bugsTable(list) {
 			repo
 				? `PLANNED OR WORKING ON OPENS A GITHUB ISSUE IN ${upper(repo)} AND LINKS IT HERE. FIXED CLOSES IT, NOT A BUG OR CLOSED CLOSES IT AS NOT PLANNED. PEOPLE IN THE APP NEVER SEE THE LINK.`
 				: `NO GITHUB REPO IS SET FOR ${upper(state.app)} (GITHUB_REPOS IN WRANGLER.JSONC), SO NO ISSUES ARE OPENED.`,
-			list.emails
-				? " A MOVE OR A NEW NOTE EMAILS THE SENDER, IF THEY LEFT AN ADDRESS."
-				: ` ${upper(appName(state.app))} EMAILS NOBODY WHEN A REPORT MOVES: AN ADDRESS IS THERE TO WRITE TO WITH A QUESTION.`,
+			` ${upper(appName(state.app))} EMAILS NOBODY WHEN A REPORT MOVES: AN ADDRESS IS THERE TO WRITE TO WITH A QUESTION.`,
 		),
 	]
 }
@@ -1254,7 +1244,7 @@ function bugPanel(now) {
 				class: "inp",
 				rows: 2,
 				maxLength: 600,
-				placeholder: bug.emails ? "SHOWN WITH THE REPORT IN THE APP, AND IN THE EMAIL" : "SHOWN WITH THE REPORT IN THE APP",
+				placeholder: "SHOWN WITH THE REPORT IN THE APP",
 				value: value("note"),
 				oninput: field("note"),
 			}),
@@ -1335,18 +1325,6 @@ function bugPanel(now) {
 					]
 				: null,
 			h("div", { class: "meta" }, history, bug.shippedIn ? ` · FIXED IN ${upper(bug.shippedIn)}` : null),
-			bug.emails
-				? h(
-						"label",
-						{ class: "check" },
-						h("input", {
-							type: "checkbox",
-							checked: state.notify,
-							onchange: (event) => (state.notify = event.target.checked),
-						}),
-						"EMAIL THE SENDER WHEN THE STATUS OR THE NOTE CHANGES",
-					)
-				: null,
 			h(
 				"div",
 				{ class: "saved" },

@@ -158,7 +158,7 @@ describe("github issues for reports", () => {
 		expect(open).toMatchObject({ method: "POST", path: "/repos/bypavlos/kept/issues", auth: "Bearer test-token" })
 		expect(open!.body.labels).toEqual(["bug", "board"])
 		expect(open!.body.title).toBe("Crash when @​someone renames a habit")
-		expect(open!.body.body).toContain(`https://ideas.quadcodes.dev/admin#kept/bugs/${id}`)
+		expect(open!.body.body).toContain(`https://ideas.bypavlos.dev/admin#kept/bugs/${id}`)
 		expect(open!.body.body).toContain("rename a habit")
 		expect(open!.body.body).toContain("iPhone 15 · iOS 26.2 · Kept 1.16 (457)")
 		expect(open!.body.body).toContain("1 screenshot and logs on the admin page")
@@ -242,7 +242,7 @@ describe("github issues for ideas", () => {
 		expect(calls[0]).toMatchObject({ method: "POST", path: "/repos/bypavlos/kept/issues" })
 		expect(calls[0]!.body).toMatchObject({ title: "Allow a self-hosted relay", labels: ["enhancement", "board"] })
 		expect(calls[0]!.body.body).toContain("An idea from the Kept board, planned. 1 vote.")
-		expect(calls[0]!.body.body).toContain(`https://ideas.quadcodes.dev/admin#kept/${id}`)
+		expect(calls[0]!.body.body).toContain(`https://ideas.bypavlos.dev/admin#kept/${id}`)
 		expect(calls[0]!.body.body).toContain("Next after 1.16")
 		expect(planned.body.idea.issue.repo).toBe("bypavlos/kept")
 		// the apps never see it

@@ -4,17 +4,15 @@
 type Rules = {
 	/** keep the country cloudflare says a call comes from */
 	country: boolean
-	/** email the sender when their report moves or gets a note */
-	updates: boolean
 	/** screenshots and logs go this many days after the report came, open or not. null: they stay
 	 * until the report closes */
 	filesDays: number | null
 }
 
-const SHARED: Rules = { country: true, updates: true, filesDays: null }
+const SHARED: Rules = { country: true, filesDays: null }
 
 const RULES: Record<string, Partial<Rules>> = {
-	cropped: { country: false, updates: false, filesDays: 90 },
+	cropped: { country: false, filesDays: 90 },
 }
 
 export function rulesOf(app: string): Rules {

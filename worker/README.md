@@ -1,6 +1,6 @@
 # ideas worker
 
-The server at `ideas.quadcodes.dev`: a Cloudflare Worker and one D1 database (`migrations/`). Running,
+The server at `ideas.bypavlos.dev`: a Cloudflare Worker and one D1 database (`migrations/`). Running,
 testing and deploying it is in the [root README](../README.md).
 
 - `src/index.ts`: routing and the daily cron. It exports only `default`, because workerd treats every
@@ -13,17 +13,32 @@ testing and deploying it is in the [root README](../README.md).
 - `src/blocked.ts`: the senders the owner blocked (see Blocked senders).
 - `src/bugs.ts`: bug reports as stored and as the apps and the admin page see them.
 - `src/github.ts`: the GitHub issues for accepted ideas and reports.
-- `src/mail.ts`: the emails to people who left an address on a report, and the stop page.
-- `src/apps.ts`: what's different per app. Cropped keeps no country, emails nobody, and drops
-  screenshots and logs 90 days after the report came. An app that isn't listed there has none of this.
+- `src/mail.ts`: the stop page, for the links in emails the board used to send.
+- `src/apps.ts`: what's different per app. Cropped keeps no country, and drops screenshots and logs
+  90 days after the report came. An app that isn't listed there has none of this.
 - `src/ideas.ts`, `src/http.ts`, `src/prune.ts`: shared pieces.
 
 No IP address is stored anywhere. The country comes only from `request.cf.country`, and isn't stored
 for Cropped.
 
+## Two addresses
+
+The board is at `ideas.bypavlos.dev`. It was at `ideas.quadcodes.dev`, and that one stays for as long as
+an installed app calls it or a sent email links to it. Both are custom domains of this one worker, with
+the same database. At the old address (`moved` in `src/index.ts`):
+
+- `/v1/...` is answered as at the new one, never redirected: a redirect can drop the body of a POST.
+- `/stop/...` too: mail apps don't follow a redirect when they unsubscribe.
+- `/admin` and every other page redirect (301, kept for an hour) to the same path at the new address.
+  The browser keeps the `#kept/<id>` part, so an old link opens the same item.
+- `/admin/api/...` and the admin page's script and styles are answered, behind the same lock, so an
+  admin page that was open there keeps working.
+
+New links, in GitHub issues, are always to the new address (`ORIGIN` in `src/http.ts`).
+
 ## API contract (v1)
 
-This is what the kits build against. Base URL `https://ideas.quadcodes.dev`. The apps are `kept`,
+This is what the kits build against. Base URL `https://ideas.bypavlos.dev`. The apps are `kept`,
 `logged`, `pooled` and `cropped` (the `APPS` var); any other app is a 404. JSON in and out. Times are
 numbers in ms since the epoch. Ids are 10 characters of lowercase base32 (`a-z`, `2-7`).
 
@@ -158,9 +173,8 @@ device isn't in a pool. A malformed one is ignored, as if left out. Only the two
 `{ "bug": Bug }`.
 
 - `body` (what went wrong) is trimmed, 3–2000 characters. `steps` (how to make it happen again) 0–2000.
-- `email` is optional, so the sender gets updates (see Emails below), or for Cropped only so the owner
-  can write with a question. Only the admin page shows it.
-  One that doesn't look like an address is a 400 `bad_bug`, like any other bad field.
+- `email` is optional, so the owner can write with a question (see Emails below). Only the admin page
+  shows it. One that doesn't look like an address is a 400 `bad_bug`, like any other bad field.
 - `logs` is text. Over 256 KB, only the newest 256 KB are kept, from a line start.
 - `device` is an object of short values: up to 30 keys of `A-Z a-z 0-9 _ . -` (up to 32 characters),
   each a string, number or boolean of at most 200 characters. Anything else is dropped, not refused.
@@ -255,17 +269,14 @@ The admin calls:
 
 Bug reports:
 
-- `GET /admin/api/:app/bugs`: `{ app, now, repo, emails, bugs }`, every report, new ones first (oldest
+- `GET /admin/api/:app/bugs`: `{ app, now, repo, bugs }`, every report, new ones first (oldest
   first), then working, planned, fixed, and not a bug and closed, each by when it last moved. Without
-  the email, logs and body; `hasEmail`, `hasLogs`, `hasSteps` say what's there. `emails` says whether
-  the app emails senders at all, and on a report whether this one's sender would get one.
+  the email, logs and body; `hasEmail`, `hasLogs`, `hasSteps` say what's there.
 - `GET /admin/api/:app/bugs/:id`: the whole report, with `email`, `device`, `logs`, `files` and up to
   10 `related` reports from the same pool or install.
 - `GET /admin/api/:app/bugs/:id/screenshots/:n`: a screenshot, as the image.
-- `POST /admin/api/:app/bugs/:id` with `{ status?, note?, shippedIn?, title?, notify? }`, as for
-  ideas. A status that closes the report deletes its screenshots and log. A move (back to `new`
-  isn't one) or a new note emails the sender, when they left an address and the app sends updates,
-  unless `notify` is false. The answer then has `email: { sent: true }` or `email: { error }`.
+- `POST /admin/api/:app/bugs/:id` with `{ status?, note?, shippedIn?, title? }`, as for ideas. A
+  status that closes the report deletes its screenshots and log.
 - `DELETE /admin/api/:app/bugs/:id`: the report and its screenshots, for good. An issue stays.
 
 GitHub issues, for ideas and reports alike. The repo for each app is in `GITHUB_REPOS` (pooled's go in
@@ -287,20 +298,15 @@ secret:
 
 ## Emails
 
-Someone who left an address on a report hears when it moves or gets a new note, and nothing else.
-Cropped sends none of these (`src/apps.ts`): its form asks for the address only for a question.
+The board sends none. An address on a report is there so the owner can write to its sender by hand, and
+only the admin page shows it.
 
-- From `updates@ideas.quadcodes.dev`, with Cloudflare's email sending (the `EMAIL` binding). The
-  subject says the app and the status ("Your Kept bug report: Fixed in 1.17"), or "A note on your Kept
-  bug report". The text has the report's title, the status in a line, the note, and where to follow
-  it in the app. Never the logs or device data.
-- Every email has a stop link, `/stop/:id/:token`, and the one-click unsubscribe headers that mail
-  apps show as a button. GET asks first, so link checkers stop nothing; POST stops, deletes the address
-  and answers "Emails stopped". A link that's used up or wrong says "Already stopped".
-- The daily cron deletes the address 90 days after a report closed (fixed, not a bug or closed).
-- On the Workers Free plan, Cloudflare only sends to the account's own verified addresses: anyone
-  else is `email: { error }` with "not sent". Sending to everyone needs Workers Paid.
-- `wrangler dev` doesn't send: it writes each email to `.wrangler/tmp/email/`.
+It used to email the sender when a report moved or got a note, and every one of those emails has a stop
+link, `/stop/:id/:token`. Those keep working (`src/mail.ts`), also as the one-click unsubscribe of mail
+apps. GET asks first, so link checkers stop nothing; POST stops, deletes the address and answers
+"Emails stopped". A link that's used up or wrong says "Already stopped".
+
+The daily cron deletes the address 90 days after a report closed (fixed, not a bug or closed).
 
 ## Public pages
 
