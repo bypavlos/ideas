@@ -1,7 +1,7 @@
 // /admin: the page (a shell, its script and styles are in ../public/admin) and the json it reads,
 // all behind cloudflare access (./access.ts)
 
-import { checkAccess } from "./access"
+import { checkAccess, fromAdminPage } from "./access"
 import { ideaText } from "./api"
 import { rulesOf } from "./apps"
 import { block, blockedIn, senderKey, senderKeyPattern, unblock } from "./blocked"
@@ -56,6 +56,7 @@ import { adminPage } from "./pages"
 export async function admin(request: Request, env: Bindings, path: string[]) {
 	const refused = await checkAccess(request, env)
 	if (refused) return refused
+	if (!fromAdminPage(request)) return refuse(403, "other_site", "make changes from the admin page")
 
 	if (path.length === 0) {
 		if (request.method !== "GET") return wrongMethod()
