@@ -141,8 +141,9 @@ reports are a 403 `blocked`, and nothing of them is stored, not even in `voters`
 - What it sent before stays, votes included.
 - The check comes after the ones for the text and the idea, and before the limits. So a bad idea is
   still a 400, an idea it can't see a 404, and a vote on a `done` one a 409 `closed`.
-- IdeasKit up to 0.4.0 doesn't know the code. It shows its answer for any other refusal: "That didn't go
-  through. Try again in a bit."
+- IdeasKit says "You can't add ideas or votes anymore. Report a bug still works." from 0.5.0 on. Up to
+  0.4.0 it doesn't know the code, and shows its answer for any other refusal: "That didn't go through.
+  Try again in a bit."
 - A block is on the random voter id, so a new install of the app is a new sender.
 
 ### Bug reports

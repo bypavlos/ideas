@@ -187,6 +187,52 @@ struct SuggestingTests {
 }
 
 @MainActor
+struct BlockedTests {
+	private let blocked = "You can't add ideas or votes anymore. Report a bug still works."
+	private let general = "That didn't go through. Try again in a bit."
+
+	/// A board with one idea on it, where everything a blocked sender can't do
+	/// gets `status` and `code`.
+	private func refusing(_ status: Int, _ code: String?) async -> Ideas {
+		let board = FakeBoard()
+		let answer = code.map { ["code": $0, "message": "for the developer, not shown"] }
+		board.reply("GET /v1/kept/ideas", 200, ["ideas": [ideaJSON("one", "idea", votes: 4)]])
+		board.reply("PUT /v1/kept/ideas/one/vote", status, answer)
+		board.reply("POST /v1/kept/ideas", status, answer)
+		board.reply("POST /v1/kept/ideas/one/report", status, answer)
+		let ideas = makeIdeas(board)
+		await ideas.load()
+		return ideas
+	}
+
+	/// What the alert says after a vote, a new idea and a report of an idea.
+	private func alerts(_ ideas: Ideas) async -> [String?] {
+		await ideas.toggleVote("one")
+		var said = [ideas.problem]
+		do { try await ideas.suggest(title: "Bigger widget", body: "") } catch { said.append(Ideas.message(error)) }
+		do { try await ideas.report("one") } catch { said.append(Ideas.message(error)) }
+		return said
+	}
+
+	@Test func aBlockedSenderReadsWhatStillWorks() async {
+		let ideas = await refusing(403, "blocked")
+		#expect(await alerts(ideas) == [blocked, blocked, blocked])
+		// and nothing looks as if it had gone through
+		#expect(ideas.ideas.map(\.id) == ["one"])
+		#expect(ideas.idea("one")?.voted == false)
+		#expect(ideas.idea("one")?.votes == 4)
+		#expect(!ideas.participated)
+	}
+
+	@Test func anyOtherRefusalKeepsTheGeneralWords() async {
+		for code in ["something_new", nil] {
+			let ideas = await refusing(403, code)
+			#expect(await alerts(ideas) == [general, general, general])
+		}
+	}
+}
+
+@MainActor
 struct UpdatesTests {
 	@Test func aFollowedIdeasNewStatusIsAnUpdateUntilSeen() async {
 		let board = FakeBoard()
