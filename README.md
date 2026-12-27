@@ -12,10 +12,11 @@ reports get a GitHub issue in the app's repo, linked both ways; the apps never s
 
 Three parts, one contract:
 
-- **`worker/`**: the server. A Cloudflare Worker with D1 at `ideas.quadcodes.dev`. It has the app API
+- **`worker/`**: the server. A Cloudflare Worker with D1 at `ideas.bypavlos.dev`. It has the app API
   (`/v1/:app/...`), the admin page (`/admin`, behind Cloudflare Access) and a public page per app
   (`/kept`, `/logged`, `/pooled`, `/cropped`). The API contract the kits build against is in
-  [`worker/README.md`](worker/README.md).
+  [`worker/README.md`](worker/README.md). It was at `ideas.quadcodes.dev`, which still answers the apps
+  that call it: see [Two addresses](worker/README.md#two-addresses).
 - **`apple/`**: IdeasKit, a Swift package with the client and the SwiftUI board (iOS 17+). The
   package manifest is `Package.swift` at the root, so an app adds this repo by its URL and a tag.
 - **`android/`** (to come): a Kotlin library with the Compose board.
@@ -95,16 +96,17 @@ bunx wrangler d1 migrations apply ideas --remote
 bunx wrangler deploy
 ```
 
-`wrangler deploy` also adds the `ideas.quadcodes.dev` custom domain and the daily cron (03:30 UTC),
-which deletes check-ins older than 90 days, the emails on reports closed that long ago, any
-screenshots and logs closed reports still have and those on Cropped's reports older than 90 days, and
-opens the GitHub issues still missing.
+`wrangler deploy` also adds the custom domains, `ideas.bypavlos.dev` and `ideas.quadcodes.dev`, and the
+daily cron (03:30 UTC), which deletes check-ins older than 90 days, the emails on reports closed that
+long ago, any screenshots and logs closed reports still have and those on Cropped's reports older than
+90 days, and opens the GitHub issues still missing. Both domains have to be active zones in the same
+Cloudflare account as the worker first.
 
 The emails about bug reports go out with Cloudflare's email sending, from
-`updates@ideas.quadcodes.dev`. Once:
+`updates@ideas.bypavlos.dev`. Once:
 
 ```bash
-bunx wrangler email sending enable ideas.quadcodes.dev   # adds the sending records to the zone
+bunx wrangler email sending enable ideas.bypavlos.dev   # adds the sending records to the zone
 ```
 
 On Workers Free it only sends to the account's own verified addresses; everyone else needs Workers
@@ -121,8 +123,10 @@ Without it everything works, and nothing goes to GitHub. Once it's set, `POST /a
 
 `/admin` answers 503 "not locked yet" until it's locked:
 
-1. In Cloudflare Zero Trust, add a self-hosted Access application for `ideas.quadcodes.dev/admin`
-   (it covers everything under it), with a policy that lets in only the owner's sign-in.
+1. In Cloudflare Zero Trust, add a self-hosted Access application with two public hostnames,
+   `ideas.bypavlos.dev/admin` and `ideas.quadcodes.dev/admin` (each covers everything under it), and a
+   policy that lets in only the owner's sign-in. It has to be one application: each has its own audience
+   tag, and the worker takes one.
 2. In `wrangler.jsonc`, set `ACCESS_TEAM` to the team name (the `<team>` in
    `<team>.cloudflareaccess.com`) and `ACCESS_AUD` to the application's audience (AUD) tag, then deploy.
 

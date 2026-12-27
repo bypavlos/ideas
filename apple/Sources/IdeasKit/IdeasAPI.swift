@@ -56,7 +56,7 @@ public enum IdeasError: LocalizedError, Equatable, Sendable {
 	}
 }
 
-/// The calls to ideas.quadcodes.dev, as one install of one app.
+/// The calls to ideas.bypavlos.dev, as one install of one app.
 struct IdeasAPI: Sendable {
 	let base: URL
 	let app: String

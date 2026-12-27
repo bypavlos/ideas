@@ -28,7 +28,7 @@ const stored = (id: string) =>
 		email_token: string | null
 	}>()
 
-const stopUrl = (text: string) => text.match(/https:\/\/ideas\.quadcodes\.dev\/stop\/\S+/)![0]
+const stopUrl = (text: string) => text.match(/https:\/\/ideas\.bypavlos\.dev\/stop\/\S+/)![0]
 
 function post(url: string, body = "List-Unsubscribe=One-Click") {
 	return call(

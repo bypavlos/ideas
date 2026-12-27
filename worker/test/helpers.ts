@@ -6,7 +6,8 @@ import { env } from "cloudflare:workers"
 import type { Bindings } from "../src/http"
 import worker from "../src/index"
 
-export const BASE = "https://ideas.quadcodes.dev"
+export const BASE = "https://ideas.bypavlos.dev"
+export const OLD_BASE = "https://ideas.quadcodes.dev"
 export const DAY = 86_400_000
 export const db = env.DB
 
@@ -38,6 +39,8 @@ async function answer(response: Response): Promise<Answer> {
 /** one install of an app: a voter id, and the headers its kit sends */
 export class Install {
 	voter = crypto.randomUUID()
+	/** the address it calls */
+	base = BASE
 
 	constructor(
 		public app = "kept",
@@ -60,7 +63,7 @@ export class Install {
 			body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
 		}
 		if (this.country) init.cf = { country: this.country }
-		return answer(await call(new Request(`${BASE}/v1/${this.app}${path}`, init), this.bindings))
+		return answer(await call(new Request(`${this.base}/v1/${this.app}${path}`, init), this.bindings))
 	}
 
 	board() {
@@ -125,7 +128,7 @@ export class Install {
 	}
 
 	async screenshot(id: string, bytes: Uint8Array, type = "image/png") {
-		const request = new Request(`${BASE}/v1/${this.app}/bugs/${id}/screenshots`, {
+		const request = new Request(`${this.base}/v1/${this.app}/bugs/${id}/screenshots`, {
 			method: "POST",
 			headers: { "X-Ideas-Voter": this.voter, "Content-Type": type },
 			body: bytes,

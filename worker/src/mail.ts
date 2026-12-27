@@ -1,5 +1,5 @@
 // emails to whoever left an address on a bug report, when the owner moves the report or answers
-// it: cloudflare's email sending (the EMAIL binding), from updates@ideas.quadcodes.dev. every email
+// it: cloudflare's email sending (the EMAIL binding), from updates@ideas.bypavlos.dev. every email
 // has a stop link, and the one-click unsubscribe headers mail apps show as a button. stopping
 // forgets the address. nothing else ever goes to it
 
@@ -7,7 +7,7 @@ import { rulesOf } from "./apps"
 import { type BugRow, type BugStatus, newEmailToken } from "./bugs"
 import { appName, type Bindings, escapeHtml as e, ORIGIN } from "./http"
 
-export const SENDER = "updates@ideas.quadcodes.dev"
+export const SENDER = "updates@ideas.bypavlos.dev"
 
 /** the words the apps show for each status */
 export const STATUS_WORDS: Record<BugStatus, string> = {

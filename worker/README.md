@@ -1,6 +1,6 @@
 # ideas worker
 
-The server at `ideas.quadcodes.dev`: a Cloudflare Worker and one D1 database (`migrations/`). Running,
+The server at `ideas.bypavlos.dev`: a Cloudflare Worker and one D1 database (`migrations/`). Running,
 testing and deploying it is in the [root README](../README.md).
 
 - `src/index.ts`: routing and the daily cron. It exports only `default`, because workerd treats every
@@ -20,9 +20,24 @@ testing and deploying it is in the [root README](../README.md).
 No IP address is stored anywhere. The country comes only from `request.cf.country`, and isn't stored
 for Cropped.
 
+## Two addresses
+
+The board is at `ideas.bypavlos.dev`. It was at `ideas.quadcodes.dev`, and that one stays for as long as
+an installed app calls it or a sent email links to it. Both are custom domains of this one worker, with
+the same database. At the old address (`moved` in `src/index.ts`):
+
+- `/v1/...` is answered as at the new one, never redirected: a redirect can drop the body of a POST.
+- `/stop/...` too: mail apps don't follow a redirect when they unsubscribe.
+- `/admin` and every other page redirect (301, kept for an hour) to the same path at the new address.
+  The browser keeps the `#kept/<id>` part, so an old link opens the same item.
+- `/admin/api/...` and the admin page's script and styles are answered, behind the same lock, so an
+  admin page that was open there keeps working.
+
+New links, in GitHub issues and emails, are always to the new address (`ORIGIN` in `src/http.ts`).
+
 ## API contract (v1)
 
-This is what the kits build against. Base URL `https://ideas.quadcodes.dev`. The apps are `kept`,
+This is what the kits build against. Base URL `https://ideas.bypavlos.dev`. The apps are `kept`,
 `logged`, `pooled` and `cropped` (the `APPS` var); any other app is a 404. JSON in and out. Times are
 numbers in ms since the epoch. Ids are 10 characters of lowercase base32 (`a-z`, `2-7`).
 
@@ -258,7 +273,7 @@ secret:
 Someone who left an address on a report hears when it moves or gets a new note, and nothing else.
 Cropped sends none of these (`src/apps.ts`): its form asks for the address only for a question.
 
-- From `updates@ideas.quadcodes.dev`, with Cloudflare's email sending (the `EMAIL` binding). The
+- From `updates@ideas.bypavlos.dev`, with Cloudflare's email sending (the `EMAIL` binding). The
   subject says the app and the status ("Your Kept bug report: Fixed in 1.17"), or "A note on your Kept
   bug report". The text has the report's title, the status in a line, the note, and where to follow
   it in the app. Never the logs or device data.

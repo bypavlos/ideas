@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// The ideas board for the apps: the client for ideas.quadcodes.dev and its
+// The ideas board for the apps: the client for ideas.bypavlos.dev and its
 // SwiftUI screens. The worker is in worker/, Android's library in android/.
 let package = Package(
 	name: "IdeasKit",

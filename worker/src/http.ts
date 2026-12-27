@@ -18,8 +18,11 @@ export type Bindings = {
 	EMAIL?: SendEmail
 }
 
-/** where the admin page is, for the links in github issues */
-export const ORIGIN = "https://ideas.quadcodes.dev"
+/** where the board is, for the pages and the links in github issues and emails */
+export const ORIGIN = "https://ideas.bypavlos.dev"
+
+/** where it was. installed apps call it and sent emails link to it, so it stays */
+export const OLD_HOST = "ideas.quadcodes.dev"
 
 export const DAY = 86_400_000
 
