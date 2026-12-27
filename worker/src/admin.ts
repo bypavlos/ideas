@@ -4,6 +4,7 @@
 import { checkAccess } from "./access"
 import { ideaText } from "./api"
 import { rulesOf } from "./apps"
+import { block, blockedIn, senderKey, senderKeyPattern, unblock } from "./blocked"
 import {
 	adminBugOrder,
 	adminBugSummary,
@@ -40,6 +41,7 @@ import {
 import {
 	adminIdea,
 	APPROVED,
+	blockedKey,
 	type HistoryEntry,
 	type IdeaRow,
 	ideaStats,
@@ -74,6 +76,9 @@ export async function admin(request: Request, env: Bindings, path: string[]) {
 	if (first === "bugs") return bugRoutes(request, env, app, id, action, extra)
 	if (extra.length > 0) return notFound()
 	if (first === undefined) return method === "GET" ? overview(env, app) : wrongMethod()
+	if (first === "blocked" && id !== undefined && action === undefined) {
+		return method === "DELETE" ? unblockSender(env, app, id) : wrongMethod()
+	}
 	if (first !== "ideas") return notFound()
 	if (id === undefined) return method === "POST" ? create(request, env, app) : wrongMethod()
 	if (!ideaIdPattern.test(id)) return notFound()
@@ -87,6 +92,7 @@ export async function admin(request: Request, env: Bindings, path: string[]) {
 	if (action === "reject") return reject(env, app, id)
 	if (action === "merge") return merge(request, env, app, id)
 	if (action === "issue") return ideaIssue(request, env, app, id)
+	if (action === "block") return blockSender(request, env, app, id)
 	return notFound()
 }
 
@@ -115,10 +121,12 @@ async function adminView(env: Bindings, app: string, id: string) {
 	const row = await findIdea(env, app, id)
 	if (!row) return null
 	const stats = await ideaStats(env.DB, app, Date.now(), id)
-	return adminIdea(row, stats.get(id))
+	return adminIdea(row, stats.get(id), await blockedIn(env.DB, app))
 }
 
-type WaitingRow = IdeaRow & { device: string | null; country: string | null; version: string | null }
+/** what a voter's row says about their install */
+type Install = { device: string | null; country: string | null; version: string | null }
+type WaitingRow = IdeaRow & Install
 
 /** GET /admin/api/:app: the ideas with their numbers, and the ones waiting for a check */
 async function overview(env: Bindings, app: string) {
@@ -135,7 +143,15 @@ async function overview(env: Bindings, app: string) {
 		).bind(app),
 	])
 	const stats = await ideaStats(env.DB, app, now)
-	const approved = ideas!.results.map((row) => adminIdea(row, stats.get(row.id)))
+	const blocked = await blockedIn(env.DB, app)
+	const { results: senders } = await env.DB.prepare(
+		`select b.voter, b.created_at, v.device, v.country, v.version from blocked b
+		left join voters v on v.app = b.app and v.voter = b.voter
+		where b.app = ?1 order by b.created_at desc`,
+	)
+		.bind(app)
+		.all<Install & { voter: string; created_at: number }>()
+	const approved = ideas!.results.map((row) => adminIdea(row, stats.get(row.id), blocked))
 	const bugs = await env.DB.prepare(
 		`select count(*) as total, coalesce(sum(status = 'new'), 0) as new,
 			coalesce(sum(status in ('new', 'planned', 'working')), 0) as open
@@ -154,6 +170,7 @@ async function overview(env: Bindings, app: string) {
 			title: row.title,
 			body: row.body,
 			author: voterCode(row.author),
+			blockedAuthor: blockedKey(row.author, blocked),
 			device: row.device ?? null,
 			country: row.country ?? null,
 			version: row.version ?? null,
@@ -165,24 +182,30 @@ async function overview(env: Bindings, app: string) {
 				votes,
 			})),
 		})),
+		blocked: senders.map((sender) => ({
+			sender: blocked.get(sender.voter),
+			code: voterCode(sender.voter),
+			device: sender.device,
+			country: sender.country,
+			version: sender.version,
+			blockedAt: sender.created_at,
+		})),
 	})
 }
 
-type VoterRow = {
-	voter: string
-	created_at: number
-	device: string | null
-	country: string | null
-	version: string | null
-}
+type VoterRow = Install & { voter: string; created_at: number }
 
-/** GET /admin/api/:app/ideas/:id: an idea and its voters, newest vote first */
+// an idea's reports the admin page lists. all of them count
+const REPORTS_SHOWN = 50
+
+/** GET /admin/api/:app/ideas/:id: an idea, its voters and its reports, each newest first */
 async function detail(env: Bindings, app: string, id: string) {
 	const row = await findIdea(env, app, id)
 	if (!row) return notFound()
 	const now = Date.now()
 	const stats = await ideaStats(env.DB, app, now, id)
-	const [voters, seen] = await env.DB.batch<Record<string, unknown>>([
+	const blocked = await blockedIn(env.DB, app)
+	const [voters, seen, reports] = await env.DB.batch<Record<string, unknown>>([
 		env.DB.prepare(
 			`select v.voter, v.created_at, r.device, r.country, r.version from votes v
 			left join voters r on r.app = v.app and r.voter = v.voter
@@ -192,13 +215,18 @@ async function detail(env: Bindings, app: string, id: string) {
 			`select voter, day from seen
 			where app = ?1 and voter in (select voter from votes where idea = ?2) order by day`,
 		).bind(app, id),
+		env.DB.prepare(
+			`select p.voter, p.reason, p.created_at, v.device, v.country, v.version from reports p
+			left join voters v on v.app = ?1 and v.voter = p.voter
+			where p.idea = ?2 order by p.created_at desc limit ${REPORTS_SHOWN}`,
+		).bind(app, id),
 	])
 	const days = new Map<string, string[]>()
 	for (const { voter, day } of seen!.results as { voter: string; day: string }[]) {
 		days.set(voter, [...(days.get(voter) ?? []), day])
 	}
 	return json({
-		idea: adminIdea(row, stats.get(id)),
+		idea: adminIdea(row, stats.get(id), blocked),
 		voters: (voters!.results as VoterRow[]).map((voter) => {
 			const seenDays = days.get(voter.voter) ?? []
 			return {
@@ -213,6 +241,18 @@ async function detail(env: Bindings, app: string, id: string) {
 				posted: voter.voter === row.author,
 			}
 		}),
+		reports: await Promise.all(
+			(reports!.results as (VoterRow & { reason: string | null })[]).map(async (report) => ({
+				sender: await senderKey(app, report.voter),
+				code: voterCode(report.voter),
+				device: report.device,
+				country: report.country,
+				version: report.version,
+				reason: report.reason,
+				reportedAt: report.created_at,
+				blocked: blocked.has(report.voter),
+			})),
+		),
 	})
 }
 
@@ -371,6 +411,42 @@ async function reject(env: Bindings, app: string, id: string) {
 		),
 		env.DB.prepare("delete from votes where idea = ?1").bind(id),
 	])
+	return json({ ok: true })
+}
+
+/** POST .../block: whoever posted the idea, or with { report: <sender> } whoever sent that report of
+ * it. a rejected or merged idea still says who posted it */
+async function blockSender(request: Request, env: Bindings, app: string, id: string) {
+	const body = await bodyObject(request, true)
+	if (!body) return refuse(400, "bad_body", "expected a json object")
+	const { report } = body
+	if (report !== undefined && (typeof report !== "string" || !senderKeyPattern.test(report))) {
+		return refuse(400, "bad_report", "report must be the sender of one of the idea's reports")
+	}
+	const idea = await env.DB.prepare("select author from ideas where id = ?1 and app = ?2")
+		.bind(id, app)
+		.first<{ author: string | null }>()
+	if (!idea) return notFound()
+	let voter = idea.author
+	if (report !== undefined) {
+		const { results } = await env.DB.prepare("select voter from reports where idea = ?1")
+			.bind(id)
+			.all<{ voter: string }>()
+		const keys = await Promise.all(results.map((sent) => senderKey(app, sent.voter)))
+		const found = results[keys.indexOf(report)]
+		if (!found) return notFound()
+		voter = found.voter
+	}
+	if (!voter) return refuse(409, "no_sender", "this idea was added here, nobody sent it")
+	await block(env.DB, app, voter)
+	return json({ sender: await senderKey(app, voter), code: voterCode(voter) })
+}
+
+/** DELETE /admin/api/:app/blocked/:sender: what they send gets through again */
+async function unblockSender(env: Bindings, app: string, sender: string) {
+	const found = [...(await blockedIn(env.DB, app))].find(([, key]) => key === sender)
+	if (!found) return notFound()
+	await unblock(env.DB, app, found[0])
 	return json({ ok: true })
 }
 

@@ -43,7 +43,8 @@ const state = {
 	bugShow: "all",
 	/** email the sender when a save moves the report or changes the note */
 	notify: true,
-	/** what a change did besides the change (an email, what went wrong with github): { id, text } */
+	/** what a change did besides the change (an email, what went wrong with github): { id, text }.
+	 * after a reject also { block: { id, code } }, to block who sent it */
 	notice: null,
 	overviews: {},
 	idea: null,
@@ -296,9 +297,31 @@ const reject = (idea) => {
 	if (!confirm(`Reject “${idea.title}”? It goes from the poster's board, with its votes.`)) return
 	act(async () => {
 		await api("POST", `${state.app}/ideas/${idea.id}/reject`)
+		// it's off the page now, so this is the last chance to block who sent it
+		if (idea.author && !idea.blockedAuthor) {
+			state.notice = { id: idea.id, text: `REJECTED “${idea.title}”`, block: { id: idea.id, code: idea.author } }
+		}
 		await loadApp()
 	})
 }
+
+/** blocks who posted an idea, or with `report` who sent that report of it */
+const block = (id, code, report) => {
+	const what = "Their new ideas, votes and idea reports won't get through. What they sent before stays, and they can still report bugs."
+	if (!confirm(`Block ${upper(code)}? ${what}`)) return
+	act(async () => {
+		await api("POST", `${state.app}/ideas/${id}/block`, report ? { report } : {})
+		await loadApp()
+		await loadIdea()
+	})
+}
+
+const unblock = (sender) =>
+	act(async () => {
+		await api("DELETE", `${state.app}/blocked/${sender}`)
+		await loadApp()
+		await loadIdea()
+	})
 
 const merge = (id, into) =>
 	act(async () => {
@@ -592,10 +615,10 @@ function waitingPanel(overview) {
 								{ class: "what" },
 								h("b", {}, idea.title),
 								idea.body ? h("div", { class: "body" }, idea.body) : null,
-								h("div", { class: "sm" }, from.join(" · ")),
+								h("div", { class: "sm" }, from.join(" · "), idea.blockedAuthor ? blockedTag() : null),
 								looksLike ? h("div", { class: "sm like" }, `LOOKS LIKE: ${looksLike}`) : null,
 							),
-							h("div", { class: "acts" },
+							h("div", { class: "acts four" },
 							h("button", { class: "btn", onclick: () => approve(idea.id) }, "APPROVE"),
 							h(
 								"button",
@@ -611,6 +634,9 @@ function waitingPanel(overview) {
 								"MERGE INTO…",
 							),
 							h("button", { class: "btn ghost", onclick: () => reject(idea) }, "REJECT"),
+							idea.blockedAuthor
+								? h("button", { class: "btn ghost", onclick: () => unblock(idea.blockedAuthor) }, "UNBLOCK")
+								: h("button", { class: "btn ghost", onclick: () => block(idea.id, idea.author) }, "BLOCK SENDER…"),
 							),
 							picking
 								? h(
@@ -851,11 +877,20 @@ function ideaPanel(now) {
 			h(
 				"div",
 				{ class: "meta" },
-				idea.author ? `POSTED BY ${idea.author} · ${date(idea.createdAt)}` : `ADDED HERE · ${date(idea.createdAt)}`,
+				idea.author
+					? [
+							`POSTED BY ${idea.author} · ${date(idea.createdAt)} · `,
+							idea.blockedAuthor
+								? h("button", { class: "lnk", onclick: () => unblock(idea.blockedAuthor) }, `UNBLOCK ${upper(idea.author)}`)
+								: h("button", { class: "lnk", onclick: () => block(idea.id, idea.author) }, `BLOCK ${upper(idea.author)}…`),
+							idea.blockedAuthor ? blockedTag() : null,
+						]
+					: `ADDED HERE · ${date(idea.createdAt)}`,
 				h("br"),
 				history,
 				idea.reports > 0 ? [h("br"), h("span", { class: "warn" }, `REPORTED ${idea.reports}×`)] : null,
 			),
+			reportRows(idea, now),
 			h(
 				"div",
 				{ class: "saved" },
@@ -863,6 +898,66 @@ function ideaPanel(now) {
 				h("button", { class: "btn", onclick: () => save(idea.id) }, "SAVE"),
 			),
 			noticeFor(idea.id),
+		),
+	]
+}
+
+const blockedTag = () => h("em", { class: "tg blocked" }, "BLOCKED")
+
+/** a sender as one line: 7C2E · IPHONE · GR · 1.16 · 2H AGO */
+const senderLine = (sender, ...rest) =>
+	[sender.code, sender.device, sender.country, sender.version, ...rest].filter(Boolean).join(" · ")
+
+/** who reported the idea and why, each with a way to block them */
+function reportRows(idea, now) {
+	const reports = state.detail.reports
+	if (reports.length === 0) return null
+	const more = idea.reports - reports.length
+	return h(
+		"div",
+		{ class: "reps" },
+		reports.map((report) =>
+			h(
+				"div",
+				{ class: "rep" },
+				h(
+					"div",
+					{ class: "what" },
+					h("div", { class: `why${report.reason ? "" : " none"}` }, report.reason || "NO REASON GIVEN"),
+					h("div", { class: "sm" }, senderLine(report, ago(report.reportedAt, now)), report.blocked ? blockedTag() : null),
+				),
+				report.blocked
+					? h("button", { class: "btn ghost", onclick: () => unblock(report.sender) }, "UNBLOCK")
+					: h("button", { class: "btn ghost", onclick: () => block(idea.id, report.code, report.sender) }, "BLOCK SENDER…"),
+			),
+		),
+		more > 0 ? h("div", { class: "sm" }, `+ ${more} OLDER`) : null,
+	)
+}
+
+/** everyone blocked in this app. only there once somebody is */
+function blockedPanel(overview) {
+	const blocked = overview.blocked
+	if (blocked.length === 0) return []
+	const name = upper(appName(state.app))
+	return [
+		section("05", "BLOCKED SENDERS", h("span", {}, blocked.length)),
+		h(
+			"div",
+			{ class: "panel" },
+			blocked.map((sender) =>
+				h(
+					"div",
+					{ class: "pend sender" },
+					h("div", { class: "what" }, h("b", {}, upper(sender.code)), h("div", { class: "sm" }, senderLine({ ...sender, code: null }, `BLOCKED ${ago(sender.blockedAt, overview.now)}`))),
+					h("button", { class: "btn ghost", onclick: () => unblock(sender.sender) }, "UNBLOCK"),
+				),
+			),
+		),
+		h(
+			"div",
+			{ class: "legend" },
+			`THEIR NEW IDEAS, VOTES AND IDEA REPORTS IN ${name} DON'T GET THROUGH. WHAT THEY SENT BEFORE STAYS, AND THEY CAN STILL REPORT BUGS.`,
 		),
 	]
 }
@@ -1264,8 +1359,20 @@ function bugPanel(now) {
 	]
 }
 
+function noticeBox(top) {
+	const { text, block: sent } = state.notice
+	return h(
+		"div",
+		{ class: `notice${top ? " top" : ""}` },
+		text,
+		sent
+			? [" · ", h("button", { class: "lnk", onclick: () => block(sent.id, sent.code) }, `BLOCK ${upper(sent.code)} TOO…`)]
+			: null,
+	)
+}
+
 function noticeFor(id) {
-	return state.notice && state.notice.id === id ? h("div", { class: "notice" }, state.notice.text) : null
+	return state.notice && state.notice.id === id ? noticeBox(false) : null
 }
 
 function render() {
@@ -1279,7 +1386,7 @@ function render() {
 		APPS.length > 0 ? tabs(overview) : null,
 		state.error ? h("div", { class: "oops" }, `COULDN'T DO THAT: ${state.error}`) : null,
 		state.notice && state.notice.id !== (state.tab === "bugs" ? state.bug : state.idea)
-			? h("div", { class: "notice top" }, state.notice.text)
+			? noticeBox(true)
 			: null,
 		APPS.length === 0
 			? h("div", { class: "empty" }, "NO APPS. SET APPS IN WRANGLER.JSONC.")
@@ -1295,7 +1402,7 @@ function render() {
 							"div",
 							{ class: "agrid" },
 							h("div", {}, waitingPanel(overview), ideasTable(overview)),
-							h("div", {}, ideaPanel(now), votersPanel(now)),
+							h("div", {}, ideaPanel(now), votersPanel(now), blockedPanel(overview)),
 						)
 				: state.error
 					? null

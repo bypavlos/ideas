@@ -112,7 +112,8 @@ input.inp.wide{display:block;width:100%;margin-top:6px}
 
 .tg{font-style:normal;font-size:9px;letter-spacing:.1em;border:1px solid;border-radius:3px;padding:0 4px;font-weight:700;white-space:nowrap;flex-shrink:0}
 .tg.posted{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
-.tg.reports{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+.tg.reports,.tg.blocked{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+.tg.blocked{margin-left:8px}
 
 /* github links, admins only */
 .ghl{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--faint);border-radius:3px;padding:2px 7px;font-size:10.5px;font-weight:700;letter-spacing:.04em;color:var(--ink);white-space:nowrap}
@@ -174,7 +175,15 @@ input.inp.wide{display:block;width:100%;margin-top:6px}
 .saved{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:14px;font-size:10.5px;letter-spacing:.1em;color:var(--dim)}
 .meta{margin-top:12px;font-size:10.5px;letter-spacing:.08em;color:var(--dim);line-height:1.6;text-transform:uppercase}
 
-/* 04 voters */
+.reps{margin-top:12px;border-top:1px dashed var(--faint)}
+.rep{display:flex;align-items:center;gap:12px;padding:10px 0}
+.rep+.rep,.reps>.sm{border-top:1px dashed var(--faint)}
+.reps>.sm{margin:0;padding-top:10px}
+.rep>.what{flex:1;min-width:0}
+.why{font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}
+.why.none{color:var(--dim);font-size:10.5px;letter-spacing:.1em}
+
+/* 04 voters, 05 blocked senders */
 .vr{display:flex;align-items:center;padding:0 14px;min-height:40px;border-top:1px solid var(--line);font-size:11.5px;letter-spacing:.06em;gap:8px}
 .vr.th{border-top:0;min-height:32px;white-space:nowrap;font-size:10px;letter-spacing:.12em;font-weight:600;color:var(--dim)}
 .vr.away{color:var(--dim)}
@@ -218,6 +227,8 @@ input.inp.wide{display:block;width:100%;margin-top:6px}
 	.acts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
 	.btn{min-height:42px;padding:0 8px}
 	.acts.four{grid-template-columns:1fr 1fr}
+	.pend.sender{display:flex}
+	.pend.sender>.what{min-width:0}
 	.pend .ttl{font-size:15.5px}
 	.merge{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 	.merge select{grid-column:1/-1;max-width:none;min-height:42px;font-size:12px}
