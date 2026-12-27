@@ -1,6 +1,7 @@
 // the calls the apps make, /v1/:app/.... the contract is in ../README.md, for this and the kits
 
 import { rulesOf } from "./apps"
+import { refuseBlocked } from "./blocked"
 import {
 	type Bindings,
 	bodyObject,
@@ -159,6 +160,8 @@ async function post(request: Request, env: Bindings, app: string, caller: Caller
 	if (!body) return refuse(400, "bad_body", "expected a json object")
 	const text = ideaText(body)
 	if (typeof text === "string") return refuse(400, "bad_idea", text)
+	const blocked = await refuseBlocked(env.DB, app, caller.voter)
+	if (blocked) return blocked
 
 	const now = Date.now()
 	const mine = await env.DB.prepare(
@@ -217,7 +220,8 @@ async function visibleIdea(env: Bindings, app: string, id: string, voter: string
 	return null
 }
 
-/** PUT and DELETE /v1/:app/ideas/:id/vote, both idempotent */
+/** PUT and DELETE /v1/:app/ideas/:id/vote, both idempotent. only a new vote is refused for a
+ * blocked sender: one they already gave stays, and they can take it back */
 async function vote(env: Bindings, app: string, id: string, caller: Caller, on: boolean) {
 	const idea = await visibleIdea(env, app, id, caller.voter)
 	if (!idea) return notFound()
@@ -247,6 +251,8 @@ async function vote(env: Bindings, app: string, id: string, caller: Caller, on: 
 		await upsertVoter(db, app, caller).run()
 		return json({ votes: (await count())?.n ?? 0, voted: true, votedAt: existing.created_at })
 	}
+	const blocked = await refuseBlocked(db, app, caller.voter)
+	if (blocked) return blocked
 	const limit = await db
 		.prepare("select vote_day, vote_count from voters where app = ?1 and voter = ?2")
 		.bind(app, caller.voter)
@@ -286,6 +292,8 @@ async function report(request: Request, env: Bindings, app: string, id: string, 
 	if (length(text) > 200) return refuse(400, "bad_reason", "reason must be at most 200 characters")
 	const idea = await visibleIdea(env, app, id, caller.voter)
 	if (!idea) return notFound()
+	const blocked = await refuseBlocked(env.DB, app, caller.voter)
+	if (blocked) return blocked
 	await env.DB.batch([
 		env.DB.prepare(
 			"insert or ignore into reports (idea, voter, reason, created_at) values (?1, ?2, ?3, ?4)",

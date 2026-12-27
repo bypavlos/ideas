@@ -94,6 +94,11 @@ export function voterCode(voter: string | null) {
 	return voter === null ? null : voter.slice(0, 4)
 }
 
+/** the key a blocked poster is unblocked with, null when they aren't blocked */
+export function blockedKey(author: string | null, blocked: ReadonlyMap<string, string>) {
+	return (author !== null && blocked.get(author)) || null
+}
+
 /** the numbers the admin page shows for an idea */
 export type IdeaStats = {
 	votes: number
@@ -178,6 +183,8 @@ export type AdminIdea = IdeaStats & {
 	shippedIn: string | null
 	/** the poster's voter code, null for one the admin added */
 	author: string | null
+	/** the key to unblock the poster with (./blocked.ts), null when they aren't blocked */
+	blockedAuthor: string | null
 	createdAt: number
 	approvedAt: number | null
 	statusAt: number
@@ -186,7 +193,12 @@ export type AdminIdea = IdeaStats & {
 	issue: IssueLink | null
 }
 
-export function adminIdea(row: IdeaRow, stats: IdeaStats): AdminIdea {
+/** `blocked`: the app's blocked voters, each with its key */
+export function adminIdea(
+	row: IdeaRow,
+	stats: IdeaStats,
+	blocked: ReadonlyMap<string, string>,
+): AdminIdea {
 	return {
 		id: row.id,
 		title: row.title,
@@ -195,6 +207,7 @@ export function adminIdea(row: IdeaRow, stats: IdeaStats): AdminIdea {
 		note: row.note,
 		shippedIn: row.shipped_in,
 		author: voterCode(row.author),
+		blockedAuthor: blockedKey(row.author, blocked),
 		createdAt: row.created_at,
 		approvedAt: row.approved_at,
 		statusAt: row.status_at,
