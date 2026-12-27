@@ -3,7 +3,6 @@
 
 import { checkAccess, fromAdminPage } from "./access"
 import { ideaText } from "./api"
-import { rulesOf } from "./apps"
 import { block, blockedIn, senderKey, senderKeyPattern, unblock } from "./blocked"
 import {
 	adminBugOrder,
@@ -50,7 +49,6 @@ import {
 	strip,
 	voterCode,
 } from "./ideas"
-import { sendUpdate } from "./mail"
 import { adminPage } from "./pages"
 
 export async function admin(request: Request, env: Bindings, path: string[]) {
@@ -574,7 +572,6 @@ async function bugList(env: Bindings, app: string) {
 		app,
 		now: Date.now(),
 		repo: repoOf(env, app),
-		emails: rulesOf(app).updates,
 		bugs: results.map((row) => adminBugSummary(row, row.screenshots)).sort(adminBugOrder),
 	})
 }
@@ -608,8 +605,7 @@ async function bugScreenshot(env: Bindings, app: string, id: string, n: string) 
 
 /** POST /admin/api/:app/bugs/:id: change any of status, note, shippedIn, title. a status that
  * accepts it opens a github issue, one that closes it closes the issue and deletes the report's
- * screenshots and log. a move or a new note emails the sender, if they left an address and the app
- * sends updates, unless the body says notify: false */
+ * screenshots and log */
 async function bugUpdate(request: Request, env: Bindings, app: string, id: string) {
 	const body = await bodyObject(request)
 	if (!body) return refuse(400, "bad_body", "expected a json object")
@@ -665,12 +661,7 @@ async function bugUpdate(request: Request, env: Bindings, app: string, id: strin
 		const files = await screenshotsOf(env, id)
 		github = await followStatus(env, { kind: "bug", row: changed, screenshots: files.length }, row.status)
 	}
-	// the sender hears about a move (back to new isn't one) and about a new note, unless notify: false
-	const moved = changed.status !== row.status && changed.status !== "new"
-	const noted = changed.note !== null && changed.note !== row.note
-	const mail = body.notify !== false && (moved || noted) ? await sendUpdate(env, changed, moved) : {}
-	const data = { bug: await bugView(env, (await findBug(env, app, id))!), ...(mail.sent || mail.error ? { email: mail } : {}) }
-	return withGithub(data, github)
+	return withGithub({ bug: await bugView(env, (await findBug(env, app, id))!) }, github)
 }
 
 /** DELETE /admin/api/:app/bugs/:id: the report and its screenshots, gone for good. an issue stays */

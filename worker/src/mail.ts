@@ -1,118 +1,15 @@
-// emails to whoever left an address on a bug report, when the owner moves the report or answers
-// it: cloudflare's email sending (the EMAIL binding), from updates@ideas.bypavlos.dev. every email
-// has a stop link, and the one-click unsubscribe headers mail apps show as a button. stopping
-// forgets the address. nothing else ever goes to it
+// the stop page. the board used to email whoever left an address on a bug report when it moved, and
+// every one of those emails has a stop link. nothing is sent anymore, and the links keep working:
+// stopping forgets the address
 
-import { rulesOf } from "./apps"
-import { type BugRow, type BugStatus, newEmailToken } from "./bugs"
-import { appName, type Bindings, escapeHtml as e, ORIGIN } from "./http"
+import type { BugRow } from "./bugs"
+import { appName, type Bindings, escapeHtml as e, ideaIdPattern } from "./http"
 
-export const SENDER = "updates@ideas.bypavlos.dev"
-
-/** the words the apps show for each status */
-export const STATUS_WORDS: Record<BugStatus, string> = {
-	new: "Received",
-	planned: "Planned",
-	working: "Working on",
-	fixed: "Fixed",
-	notbug: "Not a bug",
-	rejected: "Closed",
-}
-
-/** what each status means, in a line */
-const STATUS_LINES: Record<BugStatus, (name: string, version: string | null) => string> = {
-	new: () => "It's back with the new reports, waiting for a look.",
-	planned: () => "It's a bug, and fixing it is planned.",
-	working: () => "It's being fixed now.",
-	fixed: (name, version) => (version ? `It's fixed in ${name} ${version}.` : "It's fixed."),
-	notbug: () => "It turned out not to be a bug.",
-	rejected: () => "It's closed.",
-}
-
-export const tokenPattern = /^[0-9a-f]{32}$/
-
-/** what happened with the email: sent, or why not. nothing when there was nothing to send */
-export type MailResult = { sent?: true; error?: string }
-
-export function stopLink(row: Pick<BugRow, "id">, token: string) {
-	return `${ORIGIN}/stop/${row.id}/${token}`
-}
-
-/** the status as a person reads it, "Fixed in 1.16" */
-export function statusText(row: Pick<BugRow, "status" | "shipped_in">) {
-	return row.status === "fixed" && row.shipped_in ? `Fixed in ${row.shipped_in}` : STATUS_WORDS[row.status]
-}
-
-/** the email for a report that moved (`statusChanged`) or got a new note, or both */
-export function updateEmail(row: BugRow, token: string, statusChanged: boolean) {
-	const name = appName(row.app)
-	const stop = stopLink(row, token)
-	const subject = statusChanged
-		? `Your ${name} bug report: ${statusText(row)}`
-		: `A note on your ${name} bug report`
-	const line = STATUS_LINES[row.status](name, row.shipped_in)
-	const text = [
-		`Your bug report to ${name}, "${row.title}", is now: ${statusText(row)}.`,
-		line,
-		row.note ? `From the developer:\n${row.note}` : null,
-		`You can follow it in ${name}: Settings, then Report a bug.`,
-		`You get this because you added your email to the report. Replies aren't read.\nStop emails about this report: ${stop}`,
-	]
-		.filter(Boolean)
-		.join("\n\n")
-	const p = (body: string, style = "") => `<p style="margin:0 0 16px;${style}">${body}</p>`
-	const html = `<!doctype html><html><body style="margin:0;padding:24px;font:15px/1.5 -apple-system,system-ui,Helvetica,sans-serif;color:#1E1715">
-<div style="max-width:520px">
-${p(`Your bug report to ${e(name)}, <b>${e(row.title)}</b>, is now: <b>${e(statusText(row))}</b>.`)}
-${p(e(line))}
-${row.note ? p(`<span style="color:#7C716C">From the developer</span><br>${e(row.note).replace(/\n/g, "<br>")}`) : ""}
-${p(`You can follow it in ${e(name)}: Settings, then Report a bug.`)}
-${p(`You get this because you added your email to the report. Replies aren't read.<br><a href="${e(stop)}" style="color:#7C716C">Stop emails about this report</a>`, "font-size:13px;color:#7C716C")}
-</div>
-</body></html>`
-	return {
-		from: { name, email: SENDER },
-		subject,
-		text,
-		html,
-		headers: { "List-Unsubscribe": `<${stop}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
-	}
-}
-
-/** why an email didn't go out, as the admin page shows it */
-function mailError(error: unknown) {
-	const code = error !== null && typeof error === "object" && "code" in error ? String(error.code) : null
-	if (code === "E_RECIPIENT_PLAN_RESTRICTED") {
-		return "not sent: the cloudflare plan only emails verified addresses (workers paid sends to anyone)"
-	}
-	const message = error instanceof Error ? error.message : String(error)
-	return `not sent: ${code ? `${code}, ` : ""}${message}`
-}
-
-/** emails the report's sender, if they left an address, about where the report is now. an app without
- * updates (./apps.ts) asks for the address only for a question, so it sends none */
-export async function sendUpdate(env: Bindings, row: BugRow, statusChanged: boolean): Promise<MailResult> {
-	if (!row.email || !rulesOf(row.app).updates) return {}
-	if (!env.EMAIL) return { error: "not sent: no EMAIL binding" }
-	let token = row.email_token
-	if (!token) {
-		// reports from before the stop links had them
-		token = newEmailToken()
-		await env.DB.prepare("update bugs set email_token = ?1 where id = ?2").bind(token, row.id).run()
-		row.email_token = token
-	}
-	try {
-		await env.EMAIL.send({ to: row.email, ...updateEmail(row, token, statusChanged) })
-		return { sent: true }
-	} catch (error) {
-		console.error("email", error)
-		return { error: mailError(error) }
-	}
-}
+const tokenPattern = /^[0-9a-f]{32}$/
 
 /** the report a stop link is for, if the link is still good */
 async function stopRow(env: Bindings, id: string, token: string) {
-	if (!/^[a-z2-7]{10}$/.test(id) || !tokenPattern.test(token)) return null
+	if (!ideaIdPattern.test(id) || !tokenPattern.test(token)) return null
 	const row = await env.DB.prepare("select id, app, email_token from bugs where id = ?1")
 		.bind(id)
 		.first<Pick<BugRow, "id" | "app" | "email_token">>()

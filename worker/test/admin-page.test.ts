@@ -55,7 +55,7 @@ async function board() {
 		["POST", `/${app}/ideas/${waiting}/merge`, { into: approved }],
 		["POST", `/${app}/ideas/${troll}/reject`],
 		["DELETE", `/${app}/blocked/${body.sender}`],
-		["POST", `/${app}/bugs/${bug}`, { note: "Found it", notify: false }],
+		["POST", `/${app}/bugs/${bug}`, { note: "Found it" }],
 		["POST", `/${app}/bugs/${bug}/issue`, { url: null }],
 		["DELETE", `/${app}/bugs/${bug}`],
 		["POST", "/github/sync"],

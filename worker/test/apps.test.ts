@@ -1,10 +1,9 @@
-// what's different per app (../src/apps.ts): cropped keeps no country, emails nobody, and drops the
-// screenshots and logs of reports that were never closed after 90 days. the others don't change
+// what's different per app (../src/apps.ts): cropped keeps no country, and drops the screenshots
+// and logs of reports that were never closed after 90 days. the others don't change
 
 import { createScheduledController } from "cloudflare:test"
 import { env } from "cloudflare:workers"
 import { describe, expect, it } from "vitest"
-import type { Bindings } from "../src/http"
 import worker from "../src/index"
 import { admin, DAY, db, Install, JPEG, PNG, voterRow } from "./helpers"
 
@@ -48,25 +47,6 @@ describe("cropped", () => {
 			expect(day!.country, app).toBe(country)
 			// the rest of what comes with a call stays
 			expect(await voterRow(app, install.voter)).toMatchObject({ device: "iphone", version: "1.16" })
-		}
-	})
-
-	it("emails nobody when a report moves, and the admin page doesn't promise it", async () => {
-		const sent: unknown[] = []
-		const EMAIL = { send: async (message: unknown) => void sent.push(message) } as unknown as SendEmail
-		const bindings: Partial<Bindings> = { EMAIL }
-		for (const [app, emails] of [
-			["cropped", false],
-			["kept", true],
-		] as const) {
-			const id = await new Install(app).bug({ email: "me@example.com" })
-			const before = sent.length
-			const { body } = await admin("POST", `/${app}/bugs/${id}`, { status: "planned", note: "Found it" }, bindings)
-			expect(sent.length - before, app).toBe(emails ? 1 : 0)
-			expect(body.email, app).toEqual(emails ? { sent: true } : undefined)
-			// the address is still there, for a question
-			expect(body.bug, app).toMatchObject({ email: "me@example.com", hasEmail: true, emails })
-			expect((await admin("GET", `/${app}/bugs`)).body.emails, app).toBe(emails)
 		}
 	})
 

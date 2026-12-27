@@ -19,9 +19,6 @@
 		"binding": "ASSETS",
 		"run_worker_first": ["/admin", "/admin/*"],
 	},
-	// emails to people who left an address on a bug report, when the report moves. cloudflare's
-	// email sending, set up for ideas.bypavlos.dev (`wrangler email sending enable`)
-	"send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["updates@ideas.bypavlos.dev"] }],
 	// ideas.quadcodes.dev is where the board was. installed apps call it and sent emails link to it, so
 	// it stays (src/index.ts). `wrangler dev` answers as the first one here, so the new one is first
 	"routes": [

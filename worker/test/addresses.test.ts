@@ -2,7 +2,7 @@
 // an open admin page are still answered, and a page someone opens goes to the new one
 
 import { describe, expect, it } from "vitest"
-import { BASE, call, db, Install, OLD_BASE, PNG } from "./helpers"
+import { BASE, call, db, Install, OLD_BASE, PNG, stopLink } from "./helpers"
 
 const open = (url: string, init?: RequestInit) => call(new Request(url, { redirect: "manual", ...init }))
 
@@ -100,7 +100,7 @@ describe("a stop link from an email sent before the move", () => {
 	it("asks and stops at the old address, with no redirect", async () => {
 		const id = await new Install().bug({ email: "me@example.com" })
 		const address = () => db.prepare("select email, email_token from bugs where id = ?1").bind(id).first()
-		const link = `${OLD_BASE}/stop/${id}/${(await address())!.email_token}`
+		const link = await stopLink(id, OLD_BASE)
 
 		const asked = await open(link)
 		expect(asked.status).toBe(200)

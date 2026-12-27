@@ -137,6 +137,13 @@ export class Install {
 	}
 }
 
+/** the stop link in the emails about a report, from when the board sent them: the report has its token */
+export async function stopLink(id: string, base = BASE) {
+	const token = crypto.randomUUID().replaceAll("-", "")
+	await db.prepare("update bugs set email_token = ?2 where id = ?1").bind(id, token).run()
+	return `${base}/stop/${id}/${token}`
+}
+
 /** a random device pool tag, as an app derives one from its pool's key */
 export function poolTag() {
 	return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("")

@@ -52,7 +52,6 @@ describe("sending a report", () => {
 		})
 		// a device's name never leaves its pool, even when an app sends it
 		expect(JSON.stringify(stored)).not.toContain("Purple Daisy")
-		expect(stored!.email_token).toMatch(/^[0-9a-f]{32}$/)
 		expect(JSON.parse(stored!.device)).toEqual({
 			ref: "0a1b2c3d4e5f6789",
 			model: "iPhone 15 Pro",

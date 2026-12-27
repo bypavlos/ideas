@@ -1,6 +1,5 @@
 // bug reports as stored, and as the apps and the admin page see them
 
-import { rulesOf } from "./apps"
 import { type IssueLink, issueLink } from "./github"
 import { length } from "./http"
 import { voterCode } from "./ideas"
@@ -64,13 +63,8 @@ export type BugRow = {
 	status_at: number
 	history: string
 	issue: string | null
-	/** the stop link's token, while there's an email */
+	/** the stop link's token, on a report from when the board sent emails (./mail.ts) */
 	email_token: string | null
-}
-
-/** a random token for a report's stop link */
-export function newEmailToken() {
-	return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")
 }
 
 /** a report's text from a request, trimmed and checked, or why not */
@@ -203,8 +197,6 @@ export type AdminBugSummary = {
 	screenshots: number
 	hasLogs: boolean
 	hasEmail: boolean
-	/** the sender is emailed when the report moves: they left an address, and their app does that */
-	emails: boolean
 	hasSteps: boolean
 	issue: IssueLink | null
 }
@@ -226,7 +218,6 @@ export function adminBugSummary(row: BugRow, screenshots: number): AdminBugSumma
 		screenshots,
 		hasLogs: row.logs !== null,
 		hasEmail: row.email !== null,
-		emails: row.email !== null && rulesOf(row.app).updates,
 		hasSteps: row.steps !== "",
 		issue: issueLink(row.issue),
 	}

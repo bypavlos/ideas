@@ -14,11 +14,9 @@ export type Bindings = {
 	GITHUB_REPOS?: string
 	/** a secret: a token that may write issues in those repos. without it nothing goes to github */
 	GITHUB_TOKEN?: string
-	/** cloudflare's email sending, for the emails about bug reports (./mail.ts) */
-	EMAIL?: SendEmail
 }
 
-/** where the board is, for the pages and the links in github issues and emails */
+/** where the board is, for the pages and the links in github issues */
 export const ORIGIN = "https://ideas.bypavlos.dev"
 
 /** where it was. installed apps call it and sent emails link to it, so it stays */

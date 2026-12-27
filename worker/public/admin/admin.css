@@ -158,8 +158,6 @@ input.inp.wide{display:block;width:100%;margin-top:6px}
 .rel .dim{font-size:10.5px;letter-spacing:.08em}
 .st{font-size:10px;font-weight:700;letter-spacing:.1em}
 .st.new{color:var(--warn)}.st.planned{color:var(--good)}.st.working{color:var(--accent)}.st.fixed{color:var(--dim)}.st.notbug,.st.rejected{color:var(--faint)}
-.check{display:flex;gap:8px;align-items:center;margin-top:14px;font-size:10.5px;letter-spacing:.1em;color:var(--dim);font-weight:600;cursor:pointer}
-.check input{accent-color:var(--accent);width:14px;height:14px}
 
 /* 03 an idea */
 .stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:6px}
@@ -274,8 +272,6 @@ input.inp.wide{display:block;width:100%;margin-top:6px}
 	.kv{grid-template-columns:repeat(2,minmax(0,1fr))}
 	.text{font-size:14px}
 	.rel{min-height:44px;font-size:14px}
-	.check{font-size:11px;min-height:40px}
-	.check input{width:20px;height:20px}
 	.saved{flex-wrap:wrap;justify-content:stretch}
 	.saved .btn{flex:1 1 100%;min-height:46px}
 
