@@ -43,6 +43,9 @@ public enum IdeasError: LocalizedError, Equatable, Sendable {
 				String(localized: "Screenshots go with a report within an hour of sending it.")
 			case "too_many_screenshots":
 				String(localized: "A report takes up to 3 screenshots.")
+			// a new idea, a vote or a report of an idea: only bug reports still get through
+			case "blocked":
+				String(localized: "You can't add ideas or votes anymore. Report a bug still works.")
 			default:
 				String(localized: "That didn't go through. Try again in a bit.")
 			}
