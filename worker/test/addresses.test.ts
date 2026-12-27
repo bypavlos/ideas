@@ -79,6 +79,23 @@ describe("pages at the old address", () => {
 	})
 })
 
+describe("an admin page still open at the old address", () => {
+	it("can read and save there, and only there", async () => {
+		const save = (origin: string, site: string) =>
+			call(
+				new Request(`${OLD_BASE}/admin/api/kept/ideas`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json", Origin: origin, "Sec-Fetch-Site": site },
+					body: JSON.stringify({ title: `Saved from ${origin}` }),
+				}),
+				{ ADMIN_OPEN: "1" },
+			)
+		expect((await call(new Request(`${OLD_BASE}/admin/api/kept`), { ADMIN_OPEN: "1" })).status).toBe(200)
+		expect((await save(OLD_BASE, "same-origin")).status).toBe(201)
+		expect((await save(BASE, "cross-site")).status).toBe(403)
+	})
+})
+
 describe("a stop link from an email sent before the move", () => {
 	it("asks and stops at the old address, with no redirect", async () => {
 		const id = await new Install().bug({ email: "me@example.com" })
