@@ -198,6 +198,10 @@ Everything under `/admin`, including its static files, goes through `src/access.
 - If the certs can't be fetched, that's a 403 too.
 - `ADMIN_OPEN=1` skips the check, only for `wrangler dev` (`bun run dev` sets it). Never set it on the
   deployed worker.
+- A call that changes something has to come from the admin page. When the browser says it comes from
+  somewhere else (`Origin` isn't the address the call goes to, or `Sec-Fetch-Site` isn't
+  `same-origin`), the answer is 403 `other_site`. A script sends neither header and goes through with
+  a valid sign-in. Reading isn't checked.
 - `/fonts/` is not behind the lock: it's only the font files.
 
 The admin calls:
