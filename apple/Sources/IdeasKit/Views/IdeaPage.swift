@@ -74,7 +74,7 @@
 				}
 				Button("Cancel", role: .cancel) {}
 			} message: {
-				Text("It goes to the developer for a look, and \(device) won't show it again.")
+				Text("It goes to the developer for a look, and \(Ideas.midSentence(device)) won't show it again.")
 			}
 			.problemAlert(ideas)
 			.onAppear { device = ideas.deviceName() }
@@ -92,7 +92,7 @@
 			case .done:
 				Section {
 					LabeledContent {
-						Text("\(idea.votes) votes")
+						Text(idea.votesText)
 					} label: {
 						Label {
 							if let version = idea.shippedIn {
@@ -108,7 +108,7 @@
 			case .declined:
 				Section {
 					LabeledContent {
-						Text("\(idea.votes) votes")
+						Text(idea.votesText)
 					} label: {
 						Label("Not planned", systemImage: "xmark.circle")
 					}
@@ -124,7 +124,7 @@
 							Text(idea.voted ? "Voted" : "Vote")
 								.fontWeight(.semibold)
 							Spacer()
-							Text("\(idea.votes) votes")
+							Text(idea.votesText)
 								.foregroundStyle(.secondary)
 						}
 						.contentShape(.rect)

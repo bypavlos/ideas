@@ -186,6 +186,26 @@ struct SuggestingTests {
 	}
 }
 
+struct WordsTests {
+	@Test func countsVotesInWords() {
+		func words(_ votes: Int) -> String {
+			Idea(id: "one", title: "Watch app", status: .idea, votes: votes, createdAt: .now).votesText
+		}
+		#expect(words(0) == "0 votes")
+		#expect(words(1) == "1 vote")
+		#expect(words(2) == "2 votes")
+		#expect(words(21) == "21 votes")
+	}
+
+	@Test func namesTheDeviceInTheMiddleOfASentence() {
+		#expect(Ideas.midSentence("Your iPhone") == "your iPhone")
+		#expect(Ideas.midSentence("Your iPad") == "your iPad")
+		#expect(Ideas.midSentence("Teal Otter") == "Teal Otter")
+		#expect(Ideas.midSentence("Yourself") == "Yourself")
+		#expect(Ideas.midSentence("") == "")
+	}
+}
+
 @MainActor
 struct BlockedTests {
 	private let blocked = "You can't add ideas or votes anymore. Report a bug still works."

@@ -37,7 +37,7 @@ In an app (Kept's `project.yml`, with XcodeGen):
 packages:
   IdeasKit:
     url: https://github.com/bypavlos/ideas
-    exactVersion: 0.5.0
+    exactVersion: 0.5.1
 ```
 
 `Ideas(app: "kept", appName: "Kept", version:, deviceName:, sharesActivity:)` holds the board.

@@ -88,6 +88,12 @@ public final class Ideas {
 		notice = defaults.string(forKey: "ideas.\(app).notice").flatMap(Notice.init) ?? .done
 	}
 
+	/// What the app calls the device, for the middle of a sentence: "your
+	/// iPhone" for "Your iPhone". A name like "Teal Otter" stays as it is.
+	nonisolated static func midSentence(_ device: String) -> String {
+		device.hasPrefix("Your ") ? "y" + device.dropFirst() : device
+	}
+
 	// MARK: - The board's parts
 
 	public var working: [Idea] { ideas.filter { $0.status == .working } }

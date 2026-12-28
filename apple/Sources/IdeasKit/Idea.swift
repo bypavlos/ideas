@@ -42,6 +42,11 @@ public struct Idea: Identifiable, Hashable, Sendable, Decodable {
 	public var body: String
 	public var status: Status
 	public var votes: Int
+	/// The votes in words, on the screen and for VoiceOver: "1 vote", "23 votes".
+	var votesText: String {
+		votes == 1 ? String(localized: "1 vote") : String(localized: "\(votes) votes")
+	}
+
 	/// This install's vote.
 	public var voted: Bool
 	public var votedAt: Date?
