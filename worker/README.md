@@ -15,12 +15,12 @@ testing and deploying it is in the [root README](../README.md).
 - `src/github.ts`: the GitHub issues for accepted ideas and reports.
 - `src/mail.ts`: the stop page, for the links in emails the board used to send.
 - `src/apps.ts`: what's different per app. Cropped keeps no country, and drops screenshots and logs
-  90 days after the report came. Kept keeps no country and no check-ins. An app that isn't listed there
-  has none of this.
+  90 days after the report came. Kept keeps no country. An app that isn't listed there has none of
+  this.
 - `src/ideas.ts`, `src/http.ts`, `src/prune.ts`: shared pieces.
 
 No IP address is stored anywhere. The country comes only from `request.cf.country`, and isn't stored
-for Cropped and Kept.
+for Kept and Cropped.
 
 ## Two addresses
 
@@ -127,8 +127,6 @@ people. Kits should branch on the status and the `code`:
 - Stores `seen(app, voter, UTC day, version, device, country)` only when this voter has a vote or a
   post in this app. Otherwise it's dropped silently.
 - One row per day. A second check-in the same day updates it.
-- Kept's are never stored (`checkIns` in `src/apps.ts`). Its versions 1.15 to 1.19 still send them. So on
-  the admin page nobody there is active or has a last seen.
 
 A daily cron at 03:30 UTC deletes `seen` rows more than 90 days old (it keeps `today − 90` and
 newer). It also takes the emails, screenshots and logs closed bug reports shouldn't have any more (see

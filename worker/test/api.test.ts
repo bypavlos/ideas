@@ -473,18 +473,18 @@ describe("POST /v1/:app/seen", () => {
 	})
 
 	it("stores a day for a voter who only posted, and not after the last vote is taken back", async () => {
-		const poster = new Install("logged")
-		const id = await poster.idea("An entry for a few days")
+		const poster = new Install()
+		const id = await poster.idea("Habits for a few weeks only")
 		await poster.unvote(id)
 		await poster.seen()
-		expect(await seenRows("logged", poster.voter)).toHaveLength(1)
+		expect(await seenRows("kept", poster.voter)).toHaveLength(1)
 
-		const target = await approvedIdea("logged", "A short-lived vote")
-		const voter = new Install("logged")
+		const target = await approvedIdea("kept", "A short-lived vote")
+		const voter = new Install()
 		await voter.vote(target)
 		await voter.unvote(target)
 		await voter.seen()
-		expect(await seenRows("logged", voter.voter)).toEqual([])
+		expect(await seenRows("kept", voter.voter)).toEqual([])
 	})
 
 	it("never makes or changes a voter row", async () => {
