@@ -137,7 +137,7 @@ describe("POST /admin/api/:app/ideas/:id/block", () => {
 			sender: expect.stringMatching(/^[0-9a-f]{16}$/),
 			code: reporter.voter.slice(0, 4),
 			device: "ipad",
-			country: "GR",
+			country: null,
 			version: "1.17",
 			reason: "rude words here",
 			reportedAt: expect.any(Number),

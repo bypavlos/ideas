@@ -1,5 +1,6 @@
 // what's different per app (../src/apps.ts): cropped keeps no country, and drops the screenshots
-// and logs of reports that were never closed after 90 days. the others don't change
+// and logs of reports that were never closed after 90 days. kept keeps no country and no check-ins.
+// the others don't change
 
 import { createScheduledController } from "cloudflare:test"
 import { env } from "cloudflare:workers"
@@ -32,7 +33,7 @@ describe("cropped", () => {
 	it("keeps no country, which the others do", async () => {
 		for (const [app, country] of [
 			["cropped", null],
-			["kept", "GR"],
+			["logged", "GR"],
 		] as const) {
 			const install = new Install(app)
 			await install.idea("Something new")
@@ -85,5 +86,23 @@ describe("cropped", () => {
 		// what was written stays, and so does the status: it isn't closed
 		expect(await has(old[1]!)).toMatchObject({ steps: "1. Crop it", email: "me@example.com", status: "working" })
 		for (const id of kept) expect(await has(id)).toMatchObject({ files: 2, logs: "crop: ok" })
+	})
+})
+
+describe("kept", () => {
+	it("keeps no country and no check-ins, and the rest as before", async () => {
+		const install = new Install("kept", "iphone", "1.17", "GR")
+		const idea = await install.idea("Bigger widget")
+		const bug = await install.bug({ logs: "sync: ok" })
+		// 1.15 to 1.19 still send it, and get the answer they know
+		expect(await install.seen()).toEqual({ status: 204, body: null })
+		const seen = await db.prepare("select count(*) as n from seen where app = 'kept' and voter = ?1").bind(install.voter)
+		expect(await seen.first("n")).toBe(0)
+		expect(await countryOf("voters", "kept", install.voter)).toBeNull()
+		expect(await countryOf("bugs", "kept", install.voter)).toBeNull()
+
+		expect(await voterRow("kept", install.voter)).toMatchObject({ device: "iphone", version: "1.17" })
+		expect((await install.ideas()).find((entry) => entry.id === idea)).toMatchObject({ votes: 1, mine: true })
+		expect((await admin("GET", `/kept/bugs/${bug}`)).body.bug).toMatchObject({ version: "1.17", country: null })
 	})
 })

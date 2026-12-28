@@ -4,14 +4,18 @@
 type Rules = {
 	/** keep the country cloudflare says a call comes from */
 	country: boolean
+	/** keep the days a voter opens the app (`seen`) */
+	checkIns: boolean
 	/** screenshots and logs go this many days after the report came, open or not. null: they stay
 	 * until the report closes */
 	filesDays: number | null
 }
 
-const SHARED: Rules = { country: true, filesDays: null }
+const SHARED: Rules = { country: true, checkIns: true, filesDays: null }
 
 const RULES: Record<string, Partial<Rules>> = {
+	// 1.15 to 1.19 still check in, and always will
+	kept: { country: false, checkIns: false },
 	cropped: { country: false, filesDays: 90 },
 }
 

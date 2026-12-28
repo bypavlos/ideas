@@ -302,8 +302,10 @@ async function report(request: Request, env: Bindings, app: string, id: string, 
 	return noContent()
 }
 
-/** POST /v1/:app/seen: today's check-in, kept only for a voter with a vote or a post here */
+/** POST /v1/:app/seen: today's check-in, kept only for a voter with a vote or a post here, and not
+ * at all for an app that keeps none */
 async function seen(env: Bindings, app: string, caller: Caller) {
+	if (!rulesOf(app).checkIns) return noContent()
 	await env.DB.prepare(
 		`insert into seen (app, voter, day, version, device, country)
 		select ?1, ?2, ?3, ?4, ?5, ?6
