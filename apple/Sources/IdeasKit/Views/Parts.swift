@@ -19,13 +19,13 @@
 				.buttonStyle(.borderless)
 				.sensoryFeedback(.selection, trigger: idea.voted)
 				.accessibilityLabel(idea.voted ? Text("Voted") : Text("Vote"))
-				.accessibilityValue(Text("\(idea.votes) votes"))
+				.accessibilityValue(Text(idea.votesText))
 				.accessibilityAddTraits(idea.voted ? .isSelected : [])
 				.accessibilityIdentifier("vote-\(idea.id)")
 			} else {
 				box
 					.accessibilityElement(children: .ignore)
-					.accessibilityLabel(Text("\(idea.votes) votes"))
+					.accessibilityLabel(Text(idea.votesText))
 			}
 		}
 

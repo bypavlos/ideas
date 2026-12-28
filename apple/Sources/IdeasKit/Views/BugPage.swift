@@ -89,7 +89,7 @@
 				with.append(String(localized: "\(bug.screenshots) screenshots"))
 			}
 			if bug.withLog { with.append(String(localized: "\(bugs.appName)'s log")) }
-			let from = bugs.deviceName(of: bug)
+			let from = bugs.deviceName(of: bug).map(Ideas.midSentence)
 			switch (from, with.isEmpty) {
 			case let (name?, true):
 				return String(localized: "Sent from \(name) on \(day).")
