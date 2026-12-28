@@ -15,11 +15,12 @@ testing and deploying it is in the [root README](../README.md).
 - `src/github.ts`: the GitHub issues for accepted ideas and reports.
 - `src/mail.ts`: the stop page, for the links in emails the board used to send.
 - `src/apps.ts`: what's different per app. Cropped keeps no country, and drops screenshots and logs
-  90 days after the report came. An app that isn't listed there has none of this.
+  90 days after the report came. Kept keeps no country. An app that isn't listed there has none of
+  this.
 - `src/ideas.ts`, `src/http.ts`, `src/prune.ts`: shared pieces.
 
 No IP address is stored anywhere. The country comes only from `request.cf.country`, and isn't stored
-for Cropped.
+for Kept and Cropped.
 
 ## Two addresses
 

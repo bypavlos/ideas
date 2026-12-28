@@ -192,7 +192,7 @@ describe("GET /v1/:app/ideas", () => {
 
 describe("POST /v1/:app/ideas", () => {
 	it("makes a waiting idea with the poster's vote, and a voter row", async () => {
-		const install = new Install("kept", "android", "1.15", "DE")
+		const install = new Install("logged", "android", "1.15", "DE")
 		const before = Date.now()
 		const { status, body } = await install.post("  Bigger widget with all habits  ", " Every habit. ")
 		expect(status).toBe(201)
@@ -211,7 +211,7 @@ describe("POST /v1/:app/ideas", () => {
 		expect(idea.createdAt).toBe(idea.votedAt)
 		expect(idea.statusAt).toBe(idea.createdAt)
 		expect(idea.note).toBeUndefined()
-		expect(await voterRow("kept", install.voter)).toMatchObject({
+		expect(await voterRow("logged", install.voter)).toMatchObject({
 			device: "android",
 			version: "1.15",
 			country: "DE",
@@ -345,27 +345,27 @@ describe("PUT and DELETE /v1/:app/ideas/:id/vote", () => {
 	})
 
 	it("updates the voter row on a vote, and leaves it alone when a vote is taken back", async () => {
-		const id = await approvedIdea("kept", "Export my history")
-		const install = new Install("kept", "iphone", "1.15", "US")
+		const id = await approvedIdea("logged", "Export my history")
+		const install = new Install("logged", "iphone", "1.15", "US")
 		await install.vote(id)
-		expect(await voterRow("kept", install.voter)).toMatchObject({
+		expect(await voterRow("logged", install.voter)).toMatchObject({
 			device: "iphone",
 			version: "1.15",
 			country: "US",
 			vote_day: utcDay(Date.now()),
 			vote_count: 1,
 		})
-		const later = new Install("kept", "ipad", "1.16", "GB")
+		const later = new Install("logged", "ipad", "1.16", "GB")
 		later.voter = install.voter
 		await later.unvote(id)
-		expect(await voterRow("kept", install.voter)).toMatchObject({
+		expect(await voterRow("logged", install.voter)).toMatchObject({
 			device: "iphone",
 			version: "1.15",
 			country: "US",
 			vote_count: 1,
 		})
 		await later.vote(id)
-		expect(await voterRow("kept", install.voter)).toMatchObject({
+		expect(await voterRow("logged", install.voter)).toMatchObject({
 			device: "ipad",
 			version: "1.16",
 			country: "GB",
@@ -448,28 +448,28 @@ describe("POST /v1/:app/seen", () => {
 			.then((result) => result.results)
 
 	it("is a 204 always, and stores a day only for a voter who voted or posted", async () => {
-		const id = await approvedIdea("kept", "Apple Watch app")
-		const install = new Install("kept", "iphone", "1.15", "GR")
+		const id = await approvedIdea("logged", "Photos in an entry")
+		const install = new Install("logged", "iphone", "1.15", "GR")
 		expect((await install.seen()).status).toBe(204)
-		expect(await seenRows("kept", install.voter)).toEqual([])
+		expect(await seenRows("logged", install.voter)).toEqual([])
 
 		await install.vote(id)
 		expect((await install.seen()).status).toBe(204)
 		const today = utcDay(Date.now())
-		expect(await seenRows("kept", install.voter)).toEqual([
+		expect(await seenRows("logged", install.voter)).toEqual([
 			{ day: today, version: "1.15", device: "iphone", country: "GR" },
 		])
 		// one row a day, the latest version
 		install.version = "1.16"
 		expect((await install.seen()).status).toBe(204)
-		expect(await seenRows("kept", install.voter)).toEqual([
+		expect(await seenRows("logged", install.voter)).toEqual([
 			{ day: today, version: "1.16", device: "iphone", country: "GR" },
 		])
 		// and never in another app's board
-		const logged = new Install("logged")
-		logged.voter = install.voter
-		expect((await logged.seen()).status).toBe(204)
-		expect(await seenRows("logged", install.voter)).toEqual([])
+		const pooled = new Install("pooled")
+		pooled.voter = install.voter
+		expect((await pooled.seen()).status).toBe(204)
+		expect(await seenRows("pooled", install.voter)).toEqual([])
 	})
 
 	it("stores a day for a voter who only posted, and not after the last vote is taken back", async () => {
@@ -488,13 +488,13 @@ describe("POST /v1/:app/seen", () => {
 	})
 
 	it("never makes or changes a voter row", async () => {
-		const id = await approvedIdea("kept", "Seen and voters")
-		const install = new Install("kept", "iphone", "1.15", "GR")
+		const id = await approvedIdea("logged", "Seen and voters")
+		const install = new Install("logged", "iphone", "1.15", "GR")
 		await install.vote(id)
-		const later = new Install("kept", "ipad", "1.17", "US")
+		const later = new Install("logged", "ipad", "1.17", "US")
 		later.voter = install.voter
 		await later.seen()
-		expect(await voterRow("kept", install.voter)).toMatchObject({ device: "iphone", version: "1.15", country: "GR" })
+		expect(await voterRow("logged", install.voter)).toMatchObject({ device: "iphone", version: "1.15", country: "GR" })
 	})
 })
 

@@ -46,7 +46,7 @@ describe("sending a report", () => {
 			reporter: install.voter,
 			pool: install.pool,
 			version: "1.16",
-			country: "GR",
+			country: null,
 			logs: "12:00 widget tapped\n12:01 app opened",
 			issue: null,
 		})

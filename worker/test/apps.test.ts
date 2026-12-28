@@ -1,11 +1,12 @@
 // what's different per app (../src/apps.ts): cropped keeps no country, and drops the screenshots
-// and logs of reports that were never closed after 90 days. the others don't change
+// and logs of reports that were never closed after 90 days. kept keeps no country.
+// the others don't change
 
 import { createScheduledController } from "cloudflare:test"
 import { env } from "cloudflare:workers"
 import { describe, expect, it } from "vitest"
 import worker from "../src/index"
-import { admin, DAY, db, Install, JPEG, PNG, voterRow } from "./helpers"
+import { admin, DAY, db, Install, JPEG, PNG, utcDay, voterRow } from "./helpers"
 
 const countryOf = async (table: "bugs" | "voters", app: string, voter: string) =>
 	(
@@ -32,7 +33,7 @@ describe("cropped", () => {
 	it("keeps no country, which the others do", async () => {
 		for (const [app, country] of [
 			["cropped", null],
-			["kept", "GR"],
+			["logged", "GR"],
 		] as const) {
 			const install = new Install(app)
 			await install.idea("Something new")
@@ -85,5 +86,29 @@ describe("cropped", () => {
 		// what was written stays, and so does the status: it isn't closed
 		expect(await has(old[1]!)).toMatchObject({ steps: "1. Crop it", email: "me@example.com", status: "working" })
 		for (const id of kept) expect(await has(id)).toMatchObject({ files: 2, logs: "crop: ok" })
+	})
+})
+
+describe("kept", () => {
+	it("keeps no country, and the rest as before: the days, last seen and active votes too", async () => {
+		const install = new Install("kept", "iphone", "1.17", "GR")
+		const idea = await install.idea("Bigger widget")
+		await admin("POST", `/kept/ideas/${idea}/approve`)
+		const bug = await install.bug({ logs: "sync: ok" })
+		expect(await install.seen()).toEqual({ status: 204, body: null })
+
+		const days = await db
+			.prepare("select day, version, device, country from seen where app = 'kept' and voter = ?1")
+			.bind(install.voter)
+			.all()
+		expect(days.results).toEqual([{ day: utcDay(Date.now()), version: "1.17", device: "iphone", country: null }])
+		expect(await countryOf("voters", "kept", install.voter)).toBeNull()
+		expect(await countryOf("bugs", "kept", install.voter)).toBeNull()
+
+		expect(await voterRow("kept", install.voter)).toMatchObject({ device: "iphone", version: "1.17" })
+		const { body } = await admin("GET", `/kept/ideas/${idea}`)
+		expect(body.idea).toMatchObject({ votes: 1, active: 1 })
+		expect(body.voters[0]).toMatchObject({ country: null, lastSeen: utcDay(Date.now()) })
+		expect((await admin("GET", `/kept/bugs/${bug}`)).body.bug).toMatchObject({ version: "1.17", country: null })
 	})
 })

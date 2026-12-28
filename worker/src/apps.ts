@@ -12,6 +12,7 @@ type Rules = {
 const SHARED: Rules = { country: true, filesDays: null }
 
 const RULES: Record<string, Partial<Rules>> = {
+	kept: { country: false },
 	cropped: { country: false, filesDays: 90 },
 }
 

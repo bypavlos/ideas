@@ -291,22 +291,22 @@ describe("GET /admin/api/:app", () => {
 
 describe("GET /admin/api/:app/ideas/:id", () => {
 	it("lists voters, newest vote first, with last seen and the 30-day strip", async () => {
-		const author = new Install("kept", "ipad", "1.15", "GR")
-		const id = await author.idea("Notes on a check-off")
-		await admin("POST", `/kept/ideas/${id}/approve`)
-		const regular = new Install("kept", "iphone", "1.16", "US")
-		const gone = new Install("kept", "android", "1.12", "GB")
-		const statsOff = new Install("kept", "android", "1.16", "DE")
+		const author = new Install("logged", "ipad", "1.15", "GR")
+		const id = await author.idea("Search old entries")
+		await admin("POST", `/logged/ideas/${id}/approve`)
+		const regular = new Install("logged", "iphone", "1.16", "US")
+		const gone = new Install("logged", "android", "1.12", "GB")
+		const statsOff = new Install("logged", "android", "1.16", "DE")
 		for (const install of [gone, statsOff, regular]) await install.vote(id)
 		const now = Date.now()
 		await db.prepare("update votes set created_at = ?2 where voter = ?1").bind(gone.voter, now - 40 * DAY).run()
 		await db.prepare("update votes set created_at = ?2 where voter = ?1").bind(statsOff.voter, now - 39 * DAY).run()
 		await db.prepare("update votes set created_at = ?2 where voter = ?1").bind(author.voter, now - 20 * DAY).run()
-		await seedSeen("kept", regular.voter, [0, 1, 2, 29, 30, 45])
-		await seedSeen("kept", author.voter, [3])
-		await seedSeen("kept", gone.voter, [34, 60])
+		await seedSeen("logged", regular.voter, [0, 1, 2, 29, 30, 45])
+		await seedSeen("logged", author.voter, [3])
+		await seedSeen("logged", gone.voter, [34, 60])
 
-		const { status, body } = await admin("GET", `/kept/ideas/${id}`)
+		const { status, body } = await admin("GET", `/logged/ideas/${id}`)
 		expect(status).toBe(200)
 		expect(body.idea).toMatchObject({ id, votes: 4, active: 2, author: author.voter.slice(0, 4) })
 		expect(body.voters.map((v: any) => v.code)).toEqual(
