@@ -1,5 +1,5 @@
-// what's different per app (../src/apps.ts): cropped keeps no country, and drops the screenshots
-// and logs of reports that were never closed after 90 days. kept keeps no country.
+// what's different per app (../src/apps.ts): cropped and tracked keep no country, and drop the
+// screenshots and logs of reports that were never closed after 90 days. kept keeps no country.
 // the others don't change
 
 import { createScheduledController } from "cloudflare:test"
@@ -16,46 +16,46 @@ const countryOf = async (table: "bugs" | "voters", app: string, voter: string) =
 			.first<{ country: string | null }>()
 	)!.country
 
-describe("cropped", () => {
+describe.each(["cropped", "tracked"])("%s", (app) => {
 	it("has a board and a bug form like the others", async () => {
-		const install = new Install("cropped", "iphone", "1.1")
-		const idea = await install.idea("Crop several at once")
-		expect((await admin("POST", `/cropped/ideas/${idea}/approve`)).status).toBe(200)
+		const install = new Install(app, "iphone", "1.1")
+		const idea = await install.idea(`Something ${app} could do`)
+		expect((await admin("POST", `/${app}/ideas/${idea}/approve`)).status).toBe(200)
 		expect((await install.ideas()).map((entry) => entry.id)).toContain(idea)
-		const bug = await install.bug({ body: "Cut too much off", logs: "crop 1206×2622" })
+		const bug = await install.bug({ body: "Did too much", logs: "opened: ok" })
 		expect((await install.screenshot(bug, PNG)).status).toBe(201)
-		expect((await admin("GET", "/cropped/bugs")).body.repo).toBe("bypavlos/cropped")
+		expect((await admin("GET", `/${app}/bugs`)).body.repo).toBe(`bypavlos/${app}`)
 		// its things aren't on another app's board
 		expect((await new Install("kept").ideas()).map((entry) => entry.id)).not.toContain(idea)
 		expect((await admin("GET", `/kept/bugs/${bug}`)).status).toBe(404)
 	})
 
 	it("keeps no country, which the others do", async () => {
-		for (const [app, country] of [
-			["cropped", null],
+		for (const [name, country] of [
+			[app, null],
 			["logged", "GR"],
 		] as const) {
-			const install = new Install(app)
+			const install = new Install(name)
 			await install.idea("Something new")
 			await install.bug()
 			await install.seen()
-			expect(await countryOf("voters", app, install.voter), app).toBe(country)
-			expect(await countryOf("bugs", app, install.voter), app).toBe(country)
+			expect(await countryOf("voters", name, install.voter), name).toBe(country)
+			expect(await countryOf("bugs", name, install.voter), name).toBe(country)
 			const day = await db
 				.prepare("select country from seen where app = ?1 and voter = ?2")
-				.bind(app, install.voter)
+				.bind(name, install.voter)
 				.first<{ country: string | null }>()
-			expect(day!.country, app).toBe(country)
+			expect(day!.country, name).toBe(country)
 			// the rest of what comes with a call stays
-			expect(await voterRow(app, install.voter)).toMatchObject({ device: "iphone", version: "1.16" })
+			expect(await voterRow(name, install.voter)).toMatchObject({ device: "iphone", version: "1.16" })
 		}
 	})
 
 	it("drops the screenshots and log of a report nobody closed after 90 days, and the others keep theirs", async () => {
 		const now = Date.UTC(2026, 11, 12, 3, 30)
-		const make = async (app: string, days: number, status = "new") => {
-			const install = new Install(app)
-			const id = await install.bug({ steps: "1. Crop it", logs: "crop: ok", email: "me@example.com" })
+		const make = async (name: string, days: number, status = "new") => {
+			const install = new Install(name)
+			const id = await install.bug({ steps: "1. Open it", logs: "opened: ok", email: "me@example.com" })
 			await install.screenshot(id, PNG)
 			await install.screenshot(id, JPEG, "image/jpeg")
 			await db
@@ -64,9 +64,9 @@ describe("cropped", () => {
 				.run()
 			return id
 		}
-		const old = [await make("cropped", 91), await make("cropped", 200, "working")]
+		const old = [await make(app, 91), await make(app, 200, "working")]
 		const kept = [
-			await make("cropped", 89),
+			await make(app, 89),
 			await make("kept", 91),
 			await make("kept", 400, "working"),
 			await make("logged", 91),
@@ -84,8 +84,8 @@ describe("cropped", () => {
 				.first()
 		for (const id of old) expect(await has(id)).toMatchObject({ files: 0, logs: null })
 		// what was written stays, and so does the status: it isn't closed
-		expect(await has(old[1]!)).toMatchObject({ steps: "1. Crop it", email: "me@example.com", status: "working" })
-		for (const id of kept) expect(await has(id)).toMatchObject({ files: 2, logs: "crop: ok" })
+		expect(await has(old[1]!)).toMatchObject({ steps: "1. Open it", email: "me@example.com", status: "working" })
+		for (const id of kept) expect(await has(id)).toMatchObject({ files: 2, logs: "opened: ok" })
 	})
 })
 

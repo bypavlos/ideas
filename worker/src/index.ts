@@ -1,6 +1,6 @@
-// the ideas board: feature requests and votes for Kept, Logged, Pooled and Cropped, one vote per
-// app install, no accounts. the apps call /v1 (./api.ts), the owner has /admin (./admin.ts) and
-// everyone /:app (./pages.ts). everything is in one d1 database, ../migrations
+// the ideas board: feature requests and votes for Kept, Logged, Pooled, Cropped and Tracked, one
+// vote per app install, no accounts. the apps call /v1 (./api.ts), the owner has /admin (./admin.ts)
+// and everyone /:app (./pages.ts). everything is in one d1 database, ../migrations
 
 import { admin } from "./admin"
 import { api } from "./api"

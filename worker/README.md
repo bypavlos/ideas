@@ -14,13 +14,13 @@ testing and deploying it is in the [root README](../README.md).
 - `src/bugs.ts`: bug reports as stored and as the apps and the admin page see them.
 - `src/github.ts`: the GitHub issues for accepted ideas and reports.
 - `src/mail.ts`: the stop page, for the links in emails the board used to send.
-- `src/apps.ts`: what's different per app. Cropped keeps no country, and drops screenshots and logs
-  90 days after the report came. Kept keeps no country. An app that isn't listed there has none of
-  this.
+- `src/apps.ts`: what's different per app. Cropped and Tracked keep no country, and drop screenshots
+  and logs 90 days after the report came. Kept keeps no country. An app that isn't listed there has
+  none of this.
 - `src/ideas.ts`, `src/http.ts`, `src/prune.ts`: shared pieces.
 
 No IP address is stored anywhere. The country comes only from `request.cf.country`, and isn't stored
-for Kept and Cropped.
+for Kept, Cropped and Tracked.
 
 ## Two addresses
 
@@ -40,8 +40,8 @@ New links, in GitHub issues, are always to the new address (`ORIGIN` in `src/htt
 ## API contract (v1)
 
 This is what the kits build against. Base URL `https://ideas.bypavlos.dev`. The apps are `kept`,
-`logged`, `pooled` and `cropped` (the `APPS` var); any other app is a 404. JSON in and out. Times are
-numbers in ms since the epoch. Ids are 10 characters of lowercase base32 (`a-z`, `2-7`).
+`logged`, `pooled`, `cropped` and `tracked` (the `APPS` var); any other app is a 404. JSON in and out.
+Times are numbers in ms since the epoch. Ids are 10 characters of lowercase base32 (`a-z`, `2-7`).
 
 Every app call sends these headers:
 
@@ -163,7 +163,8 @@ device isn't in a pool. A malformed one is ignored, as if left out. Only the two
   and `rejected` ("Closed") both close a report.
 - Closing a report (`fixed`, `notbug` or `rejected`) deletes its screenshots and log in the same step.
   What was written and the device data stay. Reopening it doesn't bring them back. The daily cron
-  deletes any a closed report still has. Cropped's go 90 days after the report came, open or not.
+  deletes any a closed report still has. Cropped's and Tracked's go 90 days after the report came,
+  open or not.
 - `title` is the body's first line, cut at a word to 80 characters, until the owner renames it.
 - `deviceRef` is `device.ref` from the report, when it had a good one: the sending device's code in
   its pool, which the pool's devices turn back into its name. The name itself never reaches the

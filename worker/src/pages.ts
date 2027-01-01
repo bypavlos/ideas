@@ -13,6 +13,7 @@ const ACCENTS: Record<string, [string, string]> = {
 	logged: ["#2F4A7A", "#93ABD8"],
 	pooled: ["#A84808", "#FF9A3C"],
 	cropped: ["#D9421F", "#FF7A5C"],
+	tracked: ["#8A5A00", "#FFC53D"],
 }
 
 const PAGE_CSS = `
