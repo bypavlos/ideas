@@ -76,7 +76,9 @@
 						.listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 21, trailing: 0))
 					}
 					Section {
-						TextField("you@example.com", text: $draft.email)
+						// Verbatim: a localized text is read as Markdown, and iOS 18 and 26
+						// make a blue link of an address in it.
+						TextField("Email", text: $draft.email, prompt: Text(verbatim: "you@example.com"))
 							.keyboardType(.emailAddress)
 							.textContentType(.emailAddress)
 							.textInputAutocapitalization(.never)
