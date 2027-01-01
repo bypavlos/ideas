@@ -27,7 +27,7 @@ describe("a report with an address", () => {
 	it("emails nobody when it moves or gets a note, and keeps the address for a question", async () => {
 		// the worker has nothing to send with
 		expect(env).not.toHaveProperty("EMAIL")
-		for (const app of ["kept", "logged", "pooled", "cropped"]) {
+		for (const app of ["kept", "logged", "pooled", "cropped", "tracked"]) {
 			const id = await new Install(app).bug({ email: "me@example.com" })
 			// an admin page from before the change still asks for the email
 			for (const change of [{ status: "planned", notify: true }, { note: "Found it", notify: true }, { status: "fixed" }]) {

@@ -1,6 +1,6 @@
 # ideas
 
-Feature requests and votes inside the apps: Kept first, then Logged, Pooled and Cropped. No
+Feature requests and votes inside the apps: Kept first, then Logged, Pooled, Cropped and Tracked. No
 accounts. Each app install gets a random voter id, has one vote per idea, and can post ideas. A new
 idea waits for the owner to approve it before anyone else sees it. Then the board shows what's
 planned, what's being worked on and what shipped.
@@ -15,7 +15,7 @@ Three parts, one contract:
 
 - **`worker/`**: the server. A Cloudflare Worker with D1 at `ideas.bypavlos.dev`. It has the app API
   (`/v1/:app/...`), the admin page (`/admin`, behind Cloudflare Access) and a public page per app
-  (`/kept`, `/logged`, `/pooled`, `/cropped`). The API contract the kits build against is in
+  (`/kept`, `/logged`, `/pooled`, `/cropped`, `/tracked`). The API contract the kits build against is in
   [`worker/README.md`](worker/README.md). It was at `ideas.quadcodes.dev`, which still answers the apps
   that call it: see [Two addresses](worker/README.md#two-addresses).
 - **`apple/`**: IdeasKit, a Swift package with the client and the SwiftUI board (iOS 17+). The
@@ -99,9 +99,9 @@ bunx wrangler deploy
 
 `wrangler deploy` also adds the custom domains, `ideas.bypavlos.dev` and `ideas.quadcodes.dev`, and the
 daily cron (03:30 UTC), which deletes check-ins older than 90 days, the emails on reports closed that
-long ago, any screenshots and logs closed reports still have and those on Cropped's reports older than
-90 days, and opens the GitHub issues still missing. Both domains have to be active zones in the same
-Cloudflare account as the worker first.
+long ago, any screenshots and logs closed reports still have and those on Cropped's and Tracked's
+reports older than 90 days, and opens the GitHub issues still missing. Both domains have to be active
+zones in the same Cloudflare account as the worker first.
 
 GitHub issues for accepted ideas and bug reports need a token, once:
 

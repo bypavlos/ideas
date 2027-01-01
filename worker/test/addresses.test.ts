@@ -11,7 +11,7 @@ describe.each([
 	["the old address", OLD_BASE],
 ])("the apps' calls at %s", (_, base) => {
 	it("read every app's board", async () => {
-		for (const app of ["kept", "logged", "pooled", "cropped"]) {
+		for (const app of ["kept", "logged", "pooled", "cropped", "tracked"]) {
 			const install = new Install(app)
 			install.base = base
 			const { status, body } = await install.board()
